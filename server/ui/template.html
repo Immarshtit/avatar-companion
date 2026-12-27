@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아바타</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper:#fffdfc; --cream:#f6f1ef; --ink:#402e30; --dim:#806e70; --line:#e9dfdd;
+  --rose:#ad394f; --leaf:#32765e; --gold:#b6731a; --ring:#fff;
+  --bg:var(--color-background-primary,var(--paper));
+  --soft:var(--color-background-secondary,var(--cream));
+  --text:var(--color-text-primary,var(--ink));
+  --muted:var(--color-text-secondary,var(--dim));
+  --edge:var(--color-border-primary,var(--line));
+  --blush:color-mix(in srgb,var(--rose) 9%,var(--bg));
+  --divider:color-mix(in srgb,var(--edge) 66%,transparent);
+  font:14px/1.55 var(--font-sans,"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif);
+  color:var(--text); background:var(--bg); overflow-wrap:anywhere; word-break:keep-all;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#221e20; --cream:#302a2d; --ink:#f7eeee; --dim:#c7b6ba; --line:#55454a;
+  --rose:#ffa2b2; --leaf:#83d6b1; --gold:#ffcf7f; --ring:#ffece3;
+}
+* {box-sizing:border-box}
+html {scrollbar-gutter:stable;overflow-y:auto;overflow-x:clip;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+body {margin:0;width:100%}
+h1,h2,p {margin:0}
+button,input,textarea,select {font:inherit;color:inherit}
+button,summary {cursor:pointer; -webkit-tap-highlight-color:transparent}
+button {background:none;border:none;padding:0;transition:background .18s,color .18s,box-shadow .18s}
+select:focus-visible,input:focus-visible,button:focus-visible,summary:focus-visible,textarea:focus-visible {outline:2px solid var(--rose);outline-offset:3px}
+button:hover {color:var(--rose)}
+[hidden] {display:none!important}
+svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#sprites {position:absolute;width:0;height:0}
+main {width:min(100%,520px);min-width:0;padding:0 clamp(12px,5vw,24px) 24px;margin:auto}
+header {display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:5px;padding:32px 0 23px}
+#hero {position:relative;width:108px;height:108px;margin-bottom:9px;isolation:isolate}
+#portrait,#portrait::after,#portrait img,#portrait video {width:100%;height:100%;border-radius:50%}
+#portrait {
+  position:relative;overflow:hidden;
+  background:radial-gradient(ellipse at 32% 20%,#fff3d9,#ffd6c9 58%,#e8a5a0);
+  box-shadow:0 1px 3px #54273425,0 6px 12px #5626351e,0 12px 26px #62283417;
+}
+#portrait::after {content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 3px var(--ring);pointer-events:none}
+#portrait img,#portrait video {display:block;object-fit:cover;transform-origin:50% 75%}
+#hero::before,#hero::after {content:"";position:absolute;border-radius:50%;inset:-6px;z-index:-1}
+#hero::before {background:linear-gradient(145deg,#f9dfac55,#78c39d4f);box-shadow:0 0 20px #8bd8ad27}
+#hero::after {border:1px solid #a7c8a359}
+#hero[data-state="working"]::before {background:#ef849626}
+#hero[data-state="working"]::after {border:2px dashed var(--rose);animation:orbit 14s linear infinite}
+#hero[data-state="waiting"]::before {background:linear-gradient(145deg,#ffe9b866,#e7b55f40);box-shadow:0 0 20px #e8b34d33}
+#hero[data-state="waiting"]::after {border:1.5px solid color-mix(in srgb,var(--gold) 55%,transparent);animation:pulse-ring 3.2s ease-in-out infinite}
+#hero[data-state="celebrate"]::before {background:linear-gradient(140deg,#ffdc79,#f27887);box-shadow:0 0 25px #ffb54159}
+#hero[data-state="celebrate"]::after {border:1px solid #fff2be}
+#hero[data-state="waking"]::before {background:linear-gradient(145deg,#ffd5b488,#ffea9c66);box-shadow:0 0 24px #ffbe6b4d}
+#hero[data-state="waking"]::after {border:1.5px solid #ffd591}
+#hero[data-wake="true"] {cursor:pointer}
+[data-state="idle"] .base {animation:breathe 4.6s ease-in-out infinite}
+[data-state="working"] .base {animation:focus 2.5s ease-in-out infinite}
+[data-state="waiting"] .base {animation:sway 3.6s ease-in-out infinite}
+[data-state="celebrate"] .base {animation:bounce .88s ease-in-out infinite}
+[data-state="waking"] .base {animation:stretch 2.2s ease-in-out infinite}
+#orbit {position:absolute;inset:-21px;pointer-events:none;display:none;color:var(--gold);animation:orbit 12s linear infinite}
+[data-state="celebrate"] #orbit {display:block}
+#orbit svg,#orbit i {position:absolute;animation:burst 1.35s ease-in-out infinite}
+#orbit svg:first-child {left:5px;top:19px;width:23px;height:23px;fill:#ffda6d}
+#orbit svg:nth-child(2) {right:0;bottom:28px;fill:#ffda6d;animation-delay:-.6s}
+#orbit i {width:8px;height:15px;border-radius:100% 0;background:linear-gradient(#ef9d92,#bd3049);left:17px;bottom:15px;animation-delay:-.9s}
+#orbit i:last-child {top:7px;left:77%;animation-delay:-.3s}
+#nameRow,#nameEditor,.folder-actions,.actions,.photo-row,.preset-title,.preset-card {display:flex;align-items:center;gap:6px;min-width:0}
+#nameRow {position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:calc(100% - 64px);text-align:center}
+#mascotName {min-width:0;overflow-wrap:anywhere}
+#nameEditor {justify-content:center;width:min(100%,300px)}
+#nameInput {text-align:center}
+#editName {position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;flex:none;color:var(--muted);border-radius:50%}
+#editName:hover {background:var(--blush);color:var(--rose)}
+#editName svg {width:15px;height:15px;stroke-width:2}
+input,select {padding:7px 9px;border-radius:9px;border:1px solid var(--edge);background:var(--bg);width:100%;min-width:0;font-size:13px;color:var(--text)}
+h1 {font-size:21px;letter-spacing:-.7px;line-height:1.4}
+#badge {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 11px;border-radius:50px;
+  color:var(--leaf);background:color-mix(in srgb,currentColor 9%,var(--bg))}
+#badge::before {content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+[data-state="working"] ~ #badge {color:var(--rose)}
+[data-state="working"] ~ #badge::before {animation:pulse 1.4s infinite}
+[data-state="waiting"] ~ #badge {color:var(--gold)}
+[data-state="waiting"] ~ #badge::before {animation:pulse-gold 2.2s ease-in-out infinite}
+[data-state="celebrate"] ~ #badge {color:var(--gold)}
+[data-state="celebrate"] ~ #badge::before {display:none}
+[data-state="waking"] ~ #badge {color:#c26a28}
+:root[data-theme="dark"] [data-state="waking"] ~ #badge {color:#ffc891}
+[data-state="waking"] ~ #badge::before {animation:pulse-wake 1.8s ease-in-out infinite}
+#notice {color:var(--rose);font-size:12px;margin:-10px 0 14px;text-align:center}
+[role="tablist"],#usageStrip {width:100%;min-width:0}
+[role="tablist"] {display:flex;gap:3px;padding:4px;border-radius:30px;background:var(--soft)}
+[role="tab"] {display:flex;align-items:center;justify-content:center;white-space:nowrap;gap:4px;flex:1;min-width:0;color:var(--muted);font-size:12px;font-weight:600;height:34px;border-radius:24px}
+[role="tab"] svg {width:16px;height:16px}
+[role="tab"][aria-selected="true"] {color:var(--rose);background:var(--bg);box-shadow:0 1px 5px #43232c1a,0 0 0 1px #47263006}
+[role="tabpanel"] {padding-top:14px;width:100%;min-width:0;overflow-x:clip}
+#usageStrip {position:relative;display:flex;align-items:center;gap:6px;margin-top:10px;font-variant-numeric:tabular-nums}
+#usageChips {flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.usage-chip,#usageRefresh {
+  border:1px solid var(--divider);border-radius:30px;display:flex;align-items:center;justify-content:center;
+  min-height:28px;gap:3px;font-weight:600;font-size:11px;line-height:1.25;letter-spacing:-.2px;white-space:nowrap;
+}
+.usage-chip:hover,#usageRefresh:hover,.usage-chip[aria-expanded="true"],.usage-chip[aria-describedby] {background:var(--soft);border-color:var(--edge)}
+.usage-chip svg,#usageDrawer svg {width:13px;height:13px}
+.usage-chip b {color:var(--level,var(--muted));font-weight:700}
+.usage-chip[data-stale="true"] b {text-decoration:underline dotted;text-underline-offset:2px}
+[data-level="normal"] {--level:var(--leaf)}
+[data-level="warning"] {--level:var(--gold)}
+[data-level="high"] {--level:var(--rose)}
+#usageRefresh {width:28px;height:28px;flex:none;color:var(--muted);background:var(--soft)}
+#usageRefresh svg {width:15px;height:15px}
+#usageRefresh:disabled {cursor:wait;color:var(--rose)}
+#usageRefresh:disabled svg {animation:orbit 1s linear infinite}
+#usagePopover {
+  position:absolute;top:calc(100% + 7px);left:0;right:0;z-index:20;
+  padding:12px clamp(10px,4vw,16px) 5px;border:1px solid var(--edge);border-radius:16px;
+  background:var(--bg);box-shadow:0 3px 8px #29161a0d,0 12px 30px #29161a1f
+}
+#usagePopover::before {
+  content:"";position:absolute;top:-6px;left:clamp(16px,var(--tip-x,50%),calc(100% - 16px));
+  width:9px;height:9px;transform:translateX(-50%) rotate(45deg);
+  background:var(--bg);border-top:1px solid var(--edge);border-left:1px solid var(--edge)
+}
+#usagePopover .usage-title {gap:7px;margin-bottom:4px}
+#usagePopover .usage-title span {margin-left:auto}
+#usagePopover h3 {margin:2px 0 0;border-top:1px solid var(--divider);padding-top:10px;font-size:11px;color:var(--muted)}
+#usagePopover p {margin:10px 0 8px;color:var(--muted);font-size:12px}
+.quota-row {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;font-size:12px}
+.quota-row+.quota-row {border-top:1px solid var(--divider)}
+.quota-row b {font-weight:650}
+.quota-row span {display:block;color:var(--muted);font-size:11px}
+.quota-remaining {display:flex;align-items:center;gap:7px;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}
+.quota-ring {width:20px;height:20px;stroke:var(--edge);stroke-width:3.2;stroke-linecap:butt}
+.ring-fill {stroke:var(--level)}
+#usageDrawer {margin-top:9px;padding:0 12px;border:1px solid var(--edge);border-radius:16px;font-variant-numeric:tabular-nums}
+.usage-card {padding:12px 0}
+.usage-card+.usage-card {border-top:1px solid var(--divider)}
+.usage-title,.usage-line {display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
+.usage-title span {padding:2px 6px;border-radius:20px;font-size:10px;font-weight:650;
+  color:var(--level,var(--muted));background:color-mix(in srgb,currentColor 10%,var(--bg))}
+.usage-title time {margin-left:auto;font-size:10px}
+.usage-card p {margin-top:6px;color:var(--muted);font-size:11px}
+.usage-card h3 {font-size:11px;letter-spacing:.2px;color:var(--muted);margin:12px 0 0}
+.usage-line {margin-top:7px;font-size:11px}
+.usage-line b {font-weight:600}
+.usage-line span {color:var(--muted);margin-left:auto}
+.usage-line b+span {color:var(--level);font-weight:600}
+.usage-track {height:5px;border-radius:5px;background:var(--soft);margin-top:3px;overflow:hidden}
+.usage-track i {display:block;height:100%;border-radius:inherit;background:var(--level)}
+@media (min-width:280px) and (max-width:449px), (max-width:229px) {
+  .usage-chip {display:grid;grid-template-columns:13px auto;gap:0 3px;justify-items:start;
+    font-size:10px;line-height:1.2;padding:4px 0;border-radius:14px}
+  .usage-chip svg {grid-row:span 2}
+  .usage-chip b {font-size:11px}
+}
+@media (max-width:279px) {#usageChips {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:329px) {
+  .usage-line span:last-child {width:100%;text-align:right}
+  .usage-chip {column-gap:2px}
+  .usage-chip b {font-size:10px}
+}
+.preset-title,summary,#slots,#convertCard,#modes button {min-width:0;max-width:100%}
+#activity {padding-top:6px}
+summary {display:flex;align-items:center;gap:7px;list-style:none;padding:9px 2px;font-size:13px;font-weight:700}
+summary::-webkit-details-marker {display:none}
+summary svg {margin-left:auto;width:15px;color:var(--muted);transform:rotate(-90deg)}
+details[open] summary svg {transform:none}
+summary span {color:var(--muted);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums}
+details+details {border-top:1px solid var(--divider);margin-top:9px;padding-top:5px}
+ol {padding:0;margin:0;list-style:none}
+li {display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:2px 10px;padding:10px 1px;position:relative}
+li:not(:last-child)::before {content:"";position:absolute;top:40px;bottom:-10px;left:16px;border-left:1px solid var(--divider)}
+.icon {width:30px;height:30px;display:grid;place-items:center;border-radius:50%;color:var(--rose);background:color-mix(in srgb,currentColor 10%,var(--bg));grid-row:span 2}
+.icon.check {color:var(--leaf)}
+.icon.warn,.icon.celebrate,.icon.wait,.icon.wake {color:var(--gold)}
+.icon.running svg {animation:orbit 1.15s linear infinite}
+strong {font-weight:650;font-size:13px;letter-spacing:-.2px}
+time {font-size:11px;color:var(--muted);white-space:nowrap;line-height:20px;font-variant-numeric:tabular-nums}
+li p,.hint,small,#copyStatus {color:var(--muted);font-size:12px;line-height:1.6}
+li p {grid-column:2/-1;white-space:pre-wrap}
+.empty {text-align:center;padding:25px 2px 28px}
+.empty svg {width:72px;height:58px;display:block;margin:0 auto 11px;color:var(--rose);stroke-width:1.7}
+.empty p {margin-top:5px}
+h2 {font-size:13px;margin:9px 1px 12px}
+#modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#modes button {display:grid;justify-items:start;text-align:left;gap:9px;padding:13px;border:1px solid var(--divider);border-radius:15px;position:relative}
+#modes button:hover,#modes [aria-pressed="true"] {background:var(--blush);border-color:var(--rose);color:var(--rose)}
+#modes svg {width:20px;height:20px}
+#modes button[aria-pressed="true"]::after {content:"✓";position:absolute;top:10px;right:12px;font-weight:700}
+#event {padding:13px 0;display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;align-items:center}
+#event time {font-size:12px}
+#slots>div {display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--divider)}
+#slots small {grid-column:2}
+#slots .icon {align-self:start;margin-top:4px}
+.folder {display:flex;align-items:center;justify-content:space-between;gap:4px;margin:18px 0 7px}
+.folder h2 {margin:0}
+.folder {flex-wrap:wrap}
+.folder-actions {margin-left:auto;gap:4px}
+.folder-actions button,#avatar button,#reloadFiles,#nameEditor button {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;padding:5px 8px;
+  white-space:nowrap;font-weight:600;background:var(--soft);border-radius:9px;min-height:29px
+}
+.folder-actions button,#avatar .accent,#nameEditor #saveName,#reloadFiles {color:var(--rose);background:var(--blush)}
+.folder-actions svg,#avatar button svg,#reloadFiles svg {width:14px;height:14px}
+#avatar button:hover,.folder-actions button:hover,#nameEditor button:hover,#reloadFiles:hover {box-shadow:inset 0 0 0 1px currentColor}
+#avatar button:disabled,#nameEditor button:disabled {cursor:wait;opacity:.6}
+#convertCard,#presetForm,.preset-card {border:1px solid var(--edge);border-radius:16px;padding:12px}
+#presetForm {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;background:linear-gradient(150deg,var(--blush),var(--bg) 65%)}
+#presetForm h2 {margin:0;font-size:15px}
+#presetForm label,.builder-label {display:grid;gap:4px;min-width:0;color:var(--muted);font-size:12px;font-weight:600}
+.photo-block {display:grid;gap:5px;min-width:0}
+#slotPickers {border-block:1px solid var(--edge);padding:8px 0 2px}
+.slot-bar,.slot-row {display:flex;align-items:center;gap:5px;min-width:0}
+.slot-bar {flex-wrap:wrap;margin-bottom:4px}
+.slot-bar span {margin-right:auto;font-size:12px;font-weight:600}
+#slotPickers button,#avatar #openPresetsFolder {padding:4px 7px;font-size:11px;min-height:27px;border-radius:16px}
+#slotPickers .slot-clear {width:27px;color:var(--muted)}
+.slot-row {padding:6px 0}
+.slot-row+.slot-row {border-top:1px solid var(--divider)}
+.slot-row div {flex:1;min-width:0}
+.slot-row strong {display:block;font-size:12px}
+.slot-row small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.slot-row small[data-filled="true"] {color:var(--leaf)}
+#presetForm .check-row {display:flex;align-items:baseline;gap:7px;color:var(--text);cursor:pointer}
+.check-row input {width:14px;height:14px;flex:none;margin:2px 0 0;accent-color:var(--rose);align-self:flex-start}
+#builderOptions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#builderOptions label {grid-template-columns:auto minmax(0,1fr);align-items:center}
+#builderOptions select {padding:5px 2px;font-size:12px}
+@media (max-width:300px) {
+  #presetForm {padding:9px}
+  #builderOptions label {grid-template-columns:minmax(0,1fr)}
+  #presetForm .photo-row {gap:7px}
+}
+#convertCard {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:14px}
+#convertCard h2 {margin:0}
+#convertCard label,.choice {display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;font-size:12px;font-weight:600;color:var(--muted)}
+#convertCard select {text-overflow:ellipsis}
+.pills {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;background:var(--soft);border-radius:18px}
+#avatar .pills button {padding:3px 0;min-height:26px;border-radius:16px;font-size:clamp(11px,3.6vw,12px)}
+#avatar .pills [aria-pressed="true"] {color:var(--rose);background:var(--bg);box-shadow:0 1px 4px #43232c20}
+#convertBtn[aria-busy="true"]::before {content:"";width:12px;height:12px;border:2px solid;border-right-color:transparent;border-radius:50%;animation:orbit 1s linear infinite}
+#convertStatus {white-space:pre-line;font-size:12px;font-variant-numeric:tabular-nums;color:var(--leaf)}
+#convertStatus[data-error="true"] {color:var(--rose)}
+#convertStatus:empty {display:none}
+#avatar .initial {display:grid;place-items:center;color:#673532;font-weight:700;font-size:18px}
+#avatar #convertBtn,#presetForm #savePresetBtn {background:var(--rose);color:var(--bg);padding:9px;font-size:13px}
+.photo-row,.preset-card {gap:11px}
+.thumb {display:block;flex:none;width:48px;height:48px;border-radius:50%;object-fit:cover;
+  background:radial-gradient(ellipse at 32% 20%,#fff3d9,#ffd6c9 58%,#e8a5a0);
+  box-shadow:0 0 0 2px var(--bg),0 2px 7px #63303125}
+#presetPhoto {width:52px;height:52px}
+.actions,.preset-title {flex-wrap:wrap}
+#presetList {display:grid;gap:8px}
+.preset-card {flex-wrap:wrap;padding:10px}
+.preset-card.active {border-color:color-mix(in srgb,var(--rose) 44%,var(--edge))}
+.preset-info {flex:1;min-width:90px}
+.preset-title span,.preset-title b {font-size:11px;padding:1px 6px;border-radius:8px;background:var(--soft);color:var(--muted)}
+.preset-title b {background:var(--blush);color:var(--rose)}
+.preset-info small {display:block;margin-top:3px;font-size:11px}
+.preset-card .actions {margin-left:auto}
+#presetStatus,#copyStatus,#nameStatus {margin-top:5px;font-size:12px;color:var(--rose)}
+#presetStatus:empty,#nameStatus:empty {display:none}
+#reloadFiles {margin-top:6px}
+@media (max-width:320px) {
+  [role="tab"] svg {display:none}
+  .folder-actions button,#avatar .actions button {font-size:11px;padding:4px 6px}
+  .folder-actions {gap:3px}
+}
+#copyStatus:empty {display:none}
+textarea {display:block;resize:vertical;border:0;border-radius:10px;padding:10px;width:100%;background:var(--soft);font:12px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;word-break:break-all}
+#files .hint {margin-top:10px}
+@keyframes breathe {50% {transform:translateY(-2px) scale(1.025)}}
+@keyframes focus {0%,100% {transform:rotate(-3deg) scale(1.03)} 50% {transform:translateY(2px) rotate(3deg) scale(1.07)}}
+@keyframes sway {0%,100% {transform:rotate(-2deg) translateY(0)} 50% {transform:rotate(2deg) translateY(-1.5px)}}
+@keyframes stretch {0%,100% {transform:scale(1)} 35% {transform:translateY(-4px) scale(1.03,1.06)} 65% {transform:translateY(1px) scale(1.02,.98)}}
+@keyframes orbit {to {transform:rotate(360deg)}}
+@keyframes bounce {0%,100% {transform:translateY(1px)} 42% {transform:translateY(-6px) rotate(-5deg) scale(1.06)} 70% {transform:rotate(3deg)}}
+@keyframes burst {0%,100% {transform:scale(.45);opacity:.4} 50% {transform:scale(1.18);opacity:1}}
+@keyframes pulse {0%,100% {box-shadow:0 0 0 0 #df51674d} 65% {box-shadow:0 0 0 5px #df516700}}
+@keyframes pulse-ring {0%,100% {opacity:.55;transform:scale(1)} 50% {opacity:1;transform:scale(1.035)}}
+@keyframes pulse-gold {0%,100% {box-shadow:0 0 0 0 #d6962a55} 65% {box-shadow:0 0 0 5px #d6962a00}}
+@keyframes pulse-wake {0%,100% {box-shadow:0 0 0 0 #e6924a55} 65% {box-shadow:0 0 0 5px #e6924a00}}
+@media (max-width:260px) { #modes {grid-template-columns:1fr} li time {grid-column:2}}
+@media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg id="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3q1 9 9 10-8 1-9 9-1-8-8-9 7-1 8-10ZM19 2v6m-3-3h6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7" stroke-width="2.5"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="m10 5-8 14q0 2 2 2h16q2 0 2-2L14 5q-2-3-4 0ZM12 10v4m0 3v.2"/></symbol>
+  <symbol id="run" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9M4 8l.2-.4M7 5l.4-.3"/></symbol>
+  <symbol id="wait" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3v3q0 4 5 6-5 2-5 6v3M17 3v3q0 4-5 6 5 2 5 6v3"/></symbol>
+  <symbol id="celebrate" viewBox="0 0 24 24"><path d="M7 9 3 21l12-4ZM13 10l5-5m-8 2q2-2 0-5m7 12q2-2 5 0M4 5l1 1m14 3h2m-6-6v1"/></symbol>
+  <symbol id="wake" viewBox="0 0 24 24"><path d="M12 4v2.5M5.6 7.6l1.8 1.8M18.4 7.6l-1.8 1.8M3 16h18M7 16a5 5 0 0 1 10 0M8 20h8"/></symbol>
+  <symbol id="leaf" viewBox="0 0 24 24"><path d="M20 3C17 6 5 3 5 13a7 7 0 0 0 7 7c10 0 9-13 8-17ZM3 21l12-11"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18"/></symbol>
+  <linearGradient id="agyColors" x1="0" y1="1" x2="1" y2="1" gradientUnits="objectBoundingBox">
+    <stop stop-color="#4285f4"/><stop offset=".38" stop-color="#34a853"/><stop offset=".61" stop-color="#f9ab00"/><stop offset="1" stop-color="#ea4335"/>
+  </linearGradient>
+  <symbol id="agy" viewBox="0 0 24 24"><path d="M2 19C8 18 8 5 12 5s4 13 10 14" stroke="url(#agyColors)" stroke-width="4"/></symbol>
+  <symbol id="codex" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="6" fill="currentColor" stroke="none"/><path d="m7 8 4 4-4 4m6 0h4" stroke="var(--bg)" stroke-width="2.2"/></symbol>
+  <symbol id="claude" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M7 3l10 18M3 7l18 10M3 17 21 7M7 21 17 3" stroke="#d97755" stroke-width="2.8"/></symbol>
+  <symbol id="opencode" viewBox="0 0 24 24"><path d="M3 2h18v20H3zM8 7v10h8V7z" fill="currentColor" fill-rule="evenodd" stroke="none"/><path d="M8 10h8v7H8z" fill="currentColor" opacity=".35" stroke="none"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-3L4 10m0-6v6h6m-6 4a8 8 0 0 0 14 3l2-3m0 6v-6h-6" stroke-width="2"/></symbol>
+</svg>
+<main>
+  <header>
+    <div id="hero" data-state="idle">
+      <div id="portrait"></div>
+      <div id="orbit" aria-hidden="true"><svg><use href="#spark"/></svg><svg><use href="#spark"/></svg><i></i><i></i></div>
+    </div>
+    <div id="nameRow">
+      <h1 id="mascotName">아바타</h1>
+      <button id="editName" aria-label="이름 변경" title="이름 변경"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4q2-2 4 0t0 4L8 20l-5 1Zm10-10 4 4"/></svg></button>
+    </div>
+    <div id="nameEditor" hidden>
+      <input id="nameInput" maxlength="24" aria-label="표시 이름" autocomplete="off">
+      <button id="saveName">저장</button><button id="cancelName">취소</button>
+    </div>
+    <p id="nameStatus" role="status"></p>
+    <div id="badge" role="status">연결 중…</div>
+  </header>
+  <p id="notice" role="status" hidden></p>
+  <nav role="tablist" aria-label="아바타 패널">
+    <button role="tab" id="tab-activity" aria-selected="true" aria-controls="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>활동</button>
+    <button role="tab" id="tab-motion" aria-selected="false" aria-controls="motion" tabindex="-1"><svg aria-hidden="true"><use href="#spark"/></svg>모션</button>
+    <button role="tab" id="tab-avatar" aria-selected="false" aria-controls="avatar" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.5" r="3.2"/><path d="M5.4 18.6a7.4 7.4 0 0 1 13.2 0"/></svg>아바타</button>
+    <button role="tab" id="tab-files" aria-selected="false" aria-controls="files" tabindex="-1"><svg aria-hidden="true"><use href="#folder"/></svg>파일</button>
+  </nav>
+  <div id="usageStrip" role="group" aria-label="AI 사용량">
+    <div id="usageChips"></div>
+    <button id="usageRefresh" aria-label="AI 사용량 새로고침" title="AI 사용량 새로고침"><svg aria-hidden="true"><use href="#refresh"/></svg></button>
+    <div id="usagePopover" role="tooltip" hidden></div>
+  </div>
+  <div id="usageDrawer" role="region" aria-label="AI 사용량 상세" hidden></div>
+  <section role="tabpanel" id="activity" aria-labelledby="tab-activity">
+    <details open>
+      <summary>오늘 <span id="todayCount"></span><svg aria-hidden="true"><use href="#chevron"/></svg></summary>
+      <ol id="today"></ol>
+      <div class="empty" id="empty">
+        <svg viewBox="0 0 80 60" aria-hidden="true">
+          <circle cx="40" cy="31" r="27" fill="var(--blush)" stroke="none"/>
+          <g transform="rotate(-9 40 30)">
+            <rect x="24" y="12" width="32" height="39" rx="5" fill="var(--bg)"/>
+            <path d="M55 44H28q-7 3 0 7M31 12v32M39 12v13l5-4 5 4V12" fill="var(--blush)"/>
+            <path d="M38 33h11m-11 5h7"/>
+          </g>
+          <path d="M12 18q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6ZM66 5v10m-5-5h10m-1 21v6m-3-3h6"/>
+        </svg>
+        <strong>오늘의 활동을 기다리고 있어요</strong>
+        <p class="hint">대화를 시작하면 작업 과정이 여기에 쌓여요.</p>
+      </div>
+    </details>
+    <details>
+      <summary>세션 기록 <span id="pastCount"></span><svg aria-hidden="true"><use href="#chevron"/></svg></summary>
+      <ol id="past"></ol>
+      <p id="noPast" class="hint">이전 날짜의 활동이 없습니다.</p>
+    </details>
+  </section>
+  <section role="tabpanel" id="motion" aria-labelledby="tab-motion" hidden>
+    <h2>모션 미리보기</h2>
+    <div id="modes"></div>
+    <p id="event"><small>최근 훅</small><strong id="lastEvent">대기 중</strong><time id="lastTime"></time></p>
+    <p class="hint">자동 모드에서는 실제 작업 상태에 맞춰 모션이 바뀝니다.</p>
+  </section>
+  <section role="tabpanel" id="avatar" aria-labelledby="tab-avatar" hidden>
+    <form id="presetForm">
+      <h2>새 프리셋 만들기</h2>
+      <label>프리셋(폴더) 이름<input id="presetNameInput" maxlength="48" placeholder="예) 봄날의 아바타" required></label>
+      <label>표시 이름<input id="presetCharInput" maxlength="24"></label>
+      <div class="photo-block">
+        <span class="builder-label">프로필 사진</span>
+        <div class="photo-row">
+          <img id="presetPhoto" class="thumb" alt="저장할 사진" width="52" height="52">
+          <div class="actions">
+            <input type="file" id="photoInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <button type="button" id="choosePhoto" class="accent"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>사진 선택</button>
+            <button type="button" id="autoPhoto">자동 캡처</button>
+            <button type="button" id="reloadMotions" hidden><svg aria-hidden="true"><use href="#refresh"/></svg>모션 다시 읽기</button>
+          </div>
+        </div>
+        <small>선택하지 않으면 아이들 첫 장면을 정적 사진으로 저장해요.</small>
+      </div>
+      <div id="slotPickers">
+        <div class="slot-bar">
+          <span>모션 파일</span>
+          <button type="button" class="accent" id="fillNowSlots">현재(NOW) 채우기</button>
+          <button type="button" id="clearSlots">비우기</button>
+        </div>
+        <div class="slot-row">
+          <div><strong>아이들 idle</strong><small id="idleSource">미선택</small></div>
+          <input type="file" id="idleInput" accept="video/mp4,video/webm,image/webp,image/gif,image/png,image/jpeg" hidden>
+          <button type="button" id="idlePick" aria-label="idle 파일 선택">파일 선택</button>
+          <button type="button" class="slot-clear" id="idleClear" aria-label="idle 비우기" hidden>✕</button>
+        </div>
+        <div class="slot-row">
+          <div><strong>작업 중 working</strong><small id="workingSource">미선택</small></div>
+          <input type="file" id="workingInput" accept="video/mp4,video/webm,image/webp,image/gif,image/png,image/jpeg" hidden>
+          <button type="button" id="workingPick" aria-label="working 파일 선택">파일 선택</button>
+          <button type="button" class="slot-clear" id="workingClear" aria-label="working 비우기" hidden>✕</button>
+        </div>
+        <div class="slot-row">
+          <div><strong>대기 waiting (선택)</strong><small id="waitingSource">미선택</small></div>
+          <input type="file" id="waitingInput" accept="video/mp4,video/webm,image/webp,image/gif,image/png,image/jpeg" hidden>
+          <button type="button" id="waitingPick" aria-label="waiting 파일 선택">파일 선택</button>
+          <button type="button" class="slot-clear" id="waitingClear" aria-label="waiting 비우기" hidden>✕</button>
+        </div>
+        <div class="slot-row">
+          <div><strong>축하 celebrate</strong><small id="celebrateSource">미선택</small></div>
+          <input type="file" id="celebrateInput" accept="video/mp4,video/webm,image/webp,image/gif,image/png,image/jpeg" hidden>
+          <button type="button" id="celebratePick" aria-label="celebrate 파일 선택">파일 선택</button>
+          <button type="button" class="slot-clear" id="celebrateClear" aria-label="celebrate 비우기" hidden>✕</button>
+        </div>
+        <div class="slot-row">
+          <div><strong>깨어남 waking (선택)</strong><small id="wakingSource">미선택</small></div>
+          <input type="file" id="wakingInput" accept="video/mp4,video/webm,image/webp,image/gif,image/png,image/jpeg" hidden>
+          <button type="button" id="wakingPick" aria-label="waking 파일 선택">파일 선택</button>
+          <button type="button" class="slot-clear" id="wakingClear" aria-label="waking 비우기" hidden>✕</button>
+        </div>
+      </div>
+      <small class="hint">waiting(대기)과 waking(깨어남)은 선택 사항이며, 비워 두면 기본 애니메이션으로 동작해요.</small>
+      <label class="check-row"><input type="checkbox" id="autoConvertCheck" checked> MP4·GIF는 WebP로 자동 변환 (아이들·작업 중·대기·축하·깨어남 포함)</label>
+      <div id="builderOptions">
+        <label>비율<select id="builderAspect"><option value="cover">채움</option><option value="contain">맞춤</option><option value="stretch">늘림</option></select></label>
+        <label>용량<select id="builderSize"><option value="light">가볍게</option><option value="standard" selected>표준</option><option value="high">고화질</option></select></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="applyAfterSave" checked> 저장 후 바로 적용</label>
+      <button type="submit" id="savePresetBtn">새 프리셋 만들기</button>
+    </form>
+    <p id="presetStatus" role="status"></p>
+    <section id="convertCard" aria-labelledby="convertTitle">
+      <h2 id="convertTitle">MP4 · GIF → WebP 자동 변환</h2>
+      <label>대상<select id="convertTarget"><option value="">현재 모션 폴더 (NOW)</option></select></label>
+      <div class="choice">비율
+        <div class="pills" role="group" aria-label="비율">
+          <button id="cover" aria-pressed="true" title="가운데를 기준으로 잘라 채우기">채움</button>
+          <button id="contain" aria-pressed="false" title="투명 여백으로 원본 비율 유지">맞춤</button>
+          <button id="stretch" aria-pressed="false" title="정사각형으로 늘리기">늘림</button>
+        </div>
+      </div>
+      <div class="choice">용량
+        <div class="pills" role="group" aria-label="용량">
+          <button id="light" aria-pressed="false" title="최대 256px · 700 KiB">가볍게</button>
+          <button id="standard" aria-pressed="true" title="최대 320px · 1.5 MiB">표준</button>
+          <button id="high" aria-pressed="false" title="최대 360px · 2.2 MiB">고화질</button>
+        </div>
+      </div>
+      <small>원본은 source_mp4에 보관합니다. 설정을 바꿔 다시 변환할 수 있어요.</small>
+      <button id="convertBtn">WebP 자동 변환</button>
+      <p id="convertStatus" role="status"></p>
+    </section>
+    <div class="folder"><h2>저장한 프리셋</h2>
+      <button id="openPresetsFolder" class="accent"><svg aria-hidden="true"><use href="#folder"/></svg>폴더 열기</button>
+    </div>
+    <div id="presetList"></div>
+  </section>
+  <section role="tabpanel" id="files" aria-labelledby="tab-files" hidden>
+    <h2>상태별 모션 파일</h2>
+    <div id="slots"></div>
+    <div class="folder"><h2>현재 모션 폴더 (NOW)</h2>
+      <div class="folder-actions">
+        <button id="openFolder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6q0-2 2-2h5l3 3h5q2 0 2 2v2M3 18l3-7h16l-3 8q-.4 1-2 1H5q-2 0-2-2Z"/></svg>폴더 열기</button>
+        <button id="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5q0-2-2-2H6Q3 3 3 6v7q0 2 2 2"/></svg>경로 복사</button>
+      </div>
+    </div>
+    <textarea id="path" aria-label="모션 폴더 경로" rows="3" readonly spellcheck="false"></textarea>
+    <p id="copyStatus" role="status"></p>
+    <button id="reloadFiles" hidden><svg aria-hidden="true"><use href="#refresh"/></svg>지금 다시 불러오기</button>
+    <p class="hint">NOW에 idle, working, waiting, celebrate, waking 이름으로 파일을 넣고 다시 불러오세요. 저장한 프리셋은 아바타 탭에서 열 수 있어요.</p>
+    <p class="hint">MP4 · WebM · WebP · GIF · PNG · JPG · JPEG</p>
+  </section>
+</main>
+<script id="avatar-bootstrap" type="application/json"><!--AVATAR_BOOTSTRAP--></script>
+<script><!--AVATAR_CLIENT--></script>
+</body>
+</html>

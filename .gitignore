@@ -1,0 +1,10 @@
+node_modules/
+.state/
+.DS_Store
+Thumbs.db
+*.log
+assets/motions/*
+!assets/motions/NOW/
+assets/motions/NOW/*
+!assets/motions/NOW/README.txt
+!assets/motions/NOW/.gitkeep

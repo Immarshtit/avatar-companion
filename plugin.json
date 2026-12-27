@@ -1,0 +1,9 @@
+{
+  "name": "avatar-companion",
+  "displayName": "아바타",
+  "description": "Side-panel avatar companion for Google Antigravity with live lifecycle hook motions (idle, working, waiting, celebrate, waking), static-thumbnail presets, MP4/GIF-to-WebP conversion, and multi-provider AI usage tracking.",
+  "logo": "assets/logo.png",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/Immarshtit/avatar-companion"
+}
