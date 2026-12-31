@@ -86,9 +86,10 @@ test("panel chips toggle all four cards and keep manual refresh independent", as
   assert.equal(drawer.hidden, true);
   chips[2].onclick();
   assert.equal(drawer.hidden, false);
-  assert.equal(drawer.children.length, 4);
-  assert.equal(drawer.children[0].querySelector("h3").textContent, "AGY Claude/GPT");
-  assert.deepEqual(drawer.children.map(card => card.children.filter(row => row.className === "usage-track").length), [4, 2, 2, 3]);
+  const cards = byId("usageCards").children;
+  assert.equal(cards.length, 4);
+  assert.equal(cards[0].querySelector("h3").textContent, "AGY Claude/GPT");
+  assert.deepEqual(cards.map(card => card.children.filter(row => row.className === "usage-track").length), [4, 2, 2, 3]);
   chips[0].onclick();
   assert.equal(drawer.hidden, true);
   const button = byId("usageRefresh");
@@ -293,6 +294,21 @@ test("four tabs, inline name, folder, media reload and static preset actions sta
   assert.match(html, /#nameRow \{position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:calc\(100% - 64px\)/);
   assert.match(html, /#editName \{position:absolute;left:calc\(100% \+ 4px\);top:50%;transform:translateY\(-50%\)/);
   assert.match(html, /#nameEditor \{justify-content:center/);
+  assert.match(html, /#usageChips \{[^}]*grid-template-columns:repeat\(var\(--usage-cols,4\),minmax\(0,1fr\)\)/);
+  assert.match(html, /\.usage-chip \{gap:4px;padding:0 6px;text-align:center\}/);
+  assert.match(html, /@media \(min-width:280px\) and \(max-width:449px\), \(max-width:229px\) \{[^}]*justify-content:center;align-content:center;\s*align-items:center;justify-items:start/);
+  assert.match(html, /#usagePopover\[data-caret="hidden"\]::before \{display:none\}/);
+  assert.match(html, /\.usage-title \{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px\}/);
+  assert.match(html, /\.usage-line \{display:grid;grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\);align-items:center;gap:2px 6px;margin-top:7px;font-size:11px\}/);
+  assert.match(html, /\.usage-line b\+span \{grid-column:2;justify-self:center;text-align:center;color:var\(--level\);font-weight:600;white-space:nowrap\}/);
+  assert.match(html, /\.usage-line span:last-child \{grid-column:3;justify-self:end;text-align:right;white-space:nowrap\}/);
+  assert.match(html, /@media \(max-width:399px\) \{\s*\.usage-line \{grid-template-columns:minmax\(0,1fr\) auto\}\s*\.usage-line b \{grid-column:1;grid-row:1\}\s*\.usage-line span:last-child \{grid-column:2;grid-row:1;justify-self:end;text-align:right;white-space:nowrap\}\s*\.usage-line b\+span \{grid-column:1 \/ -1;grid-row:2;justify-self:center;text-align:center\}\s*\}/);
+  assert.doesNotMatch(html, /\.usage-line span:last-child \{width:100%;text-align:right\}/);
+  assert.match(html, /\.usage-source-actions \{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:3px;flex:none\}/);
+  assert.match(html, /#usageMgr \.usage-move \{min-width:26px;padding:4px 6px\}/);
+  assert.match(html, /#usageMgr button:disabled \{opacity:\.35;cursor:default;box-shadow:none;color:var\(--muted\)\}/);
+  assert.equal(byId("addUsageForm").tag, "div");
+  assert.equal(byId("usageMgr").hidden, true);
   assert.match(html, /MP4 · GIF → WebP 자동 변환[^]*현재 모션 폴더[^]*채움[^]*맞춤[^]*늘림[^]*가볍게[^]*표준[^]*고화질/);
   assert.equal(byId("convertTarget").tag, "select");
   assert.match(html, /<form id="presetForm">\s*<h2>새 프리셋 만들기<\/h2>/);
@@ -732,4 +748,183 @@ test("6 modes, 5 slot pickers, waiting/waking badges, wake dismiss/play/touch an
   assert.equal(document.listeners.has("pointerdown"), false);
   assert.equal(document.listeners.has("keydown"), false);
   assert.equal(window.listeners.has("focus"), false);
+});
+
+test("dynamic 5-chip layout, kind-based monthly/subLimits, caret hiding, usageMgr CRUD and 0-source fallback", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const tick = ms => t.mock.timers.tick(ms);
+  const elements = new Map();
+  function byId(id) {
+    if (!elements.has(id)) elements.set(id, Object.assign(new Element("div"), { id }));
+    return elements.get(id);
+  }
+  byId("avatar-bootstrap").textContent = '{"avatarUri":"","customMotions":{}}';
+  byId("avatar").hidden = true;
+  byId("usagePopover").hidden = true;
+  byId("usageDrawer").hidden = true;
+  byId("usageMgr").hidden = true;
+  byId("usageKindInput").value = "codex";
+  globalThis.document = Object.assign(new Element("document"), {
+    getElementById: byId, querySelectorAll: () => [],
+    createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+  });
+  globalThis.window = new Element("window");
+  globalThis.matchMedia = () => new Element("media");
+
+  const mkLimit = (label, usedPct) => ({ label, usedPct, remainingPct: 100 - usedPct, resetsAt: null });
+  const sampleUsage = sources => ({
+    checkedAt: Date.now(),
+    refreshing: false,
+    sources,
+    detectedProfiles: [
+      { kind: "codex", profile: ".codex-business", title: "Codex Business", label: "Biz" },
+    ],
+    providers: sources.filter(s => s.enabled !== false).map(s => ({
+      ...s,
+      status: "ok",
+      stale: false,
+      checkedAt: Date.now(),
+      highestUsedPct: s.kind === "omp" ? 80 : 40,
+      limits: s.kind === "omp"
+        ? [mkLimit("5시간", 20), mkLimit("주간", 40), mkLimit("월간", 80)]
+        : [mkLimit("5시간", 40), mkLimit("주간", 20)],
+      ...(s.kind === "agy" && { subLimits: [mkLimit("5시간", 10)] }),
+    })),
+  });
+  const initialSources = [
+    { id: "my-agy", kind: "agy", label: "AGY", title: "My AGY", profile: "", enabled: true },
+    { id: "codex", kind: "codex", label: "Codex", title: "Codex", profile: "", enabled: true },
+    { id: "claude", kind: "claude", label: "Claude", title: "Claude", profile: "", enabled: true },
+    { id: "my-oc", kind: "omp", label: "OC", title: "OpenCode Custom", profile: "", enabled: true },
+  ];
+  const state = {
+    state: "idle", effectiveState: "idle", previewOverride: "auto", updatedAt: 0, lastEvent: "",
+    motionsDir: "", customFiles: [], history: [], usage: sampleUsage(initialSources),
+  };
+  const savedCalls = [];
+  let app;
+  t.mock.method(globalThis, "setInterval", () => {});
+  t.mock.method(App.prototype, "connect", async function () { app = this; });
+  t.mock.method(App.prototype, "getHostContext", () => ({}));
+  t.mock.method(App.prototype, "callServerTool", async ({ name, arguments: args }) => {
+    if (name === "save_usage_sources") {
+      savedCalls.push(args.sources);
+      state.usage = sampleUsage(args.sources);
+    }
+    return { structuredContent: { ...state } };
+  });
+  t.after(async () => { await app?.onteardown?.(); });
+  await import("../ui/client.js?flex-usage-test");
+  await flush();
+
+  // Renamed IDs still detect monthly (kind === "omp") and subLimits (kind === "agy").
+  const chipsEl = byId("usageChips");
+  const popover = byId("usagePopover");
+  assert.equal(chipsEl.style["--usage-cols"], "4");
+  chipsEl.children[0].onmouseenter();
+  tick(420);
+  assert.equal(popover.querySelector("h3")?.textContent, "AGY Claude/GPT");
+  chipsEl.children[0].onmouseleave();
+  chipsEl.children[3].onmouseenter();
+  tick(80);
+  assert.deepEqual(
+    popover.children.filter(r => r.className === "quota-row").map(r => r.children[0].querySelector("b").textContent),
+    ["5시간", "주간", "월간"],
+  );
+  chipsEl.children[3].onclick();
+  assert.equal(byId("usageDrawer").hidden, false);
+
+  // Open usageMgr and quick-add Codex Business -> 5 chips, 3 cols.
+  byId("toggleUsageMgr").click();
+  assert.equal(byId("usageMgr").hidden, false);
+  const quickBtn = byId("usageQuickAdd").children.find(el => el.tag === "button");
+  assert.match(quickBtn.textContent, /Codex Business \(\.codex-business\)/);
+  quickBtn.click();
+  await flush();
+  assert.equal(chipsEl.children.length, 5);
+  assert.equal(chipsEl.style["--usage-cols"], "3");
+  assert.equal(chipsEl.children[4].querySelector("span").textContent, "Biz");
+  assert.equal(byId("usageQuickAdd").hidden, true);
+
+  // Multi-row popover caret hides on row 1 chips and shows on row 2 chips.
+  byId("usageDrawer").hidden = true;
+  byId("usageStrip").getBoundingClientRect = () => ({ left: 0, width: 300 });
+  chipsEl.children.forEach((chip, i) => {
+    chip.getBoundingClientRect = () => ({ left: (i % 3) * 100, width: 95, bottom: i < 3 ? 32 : 68 });
+  });
+  chipsEl.children[0].onmouseenter();
+  tick(420);
+  assert.equal(popover.dataset.caret, "hidden");
+  chipsEl.children[0].onmouseleave();
+  chipsEl.children[4].onmouseenter();
+  tick(80);
+  assert.equal(popover.dataset.caret, "shown");
+  byId("usageDrawer").hidden = false;
+
+  // Reorder via ↑/↓ buttons (boundaries disabled, persists via save_usage_sources, updates chips + cards).
+  const rows = () => byId("usageSourceList").children;
+  assert.equal(rows()[0].children[2].children[0].disabled, true);
+  assert.equal(rows()[0].children[2].children[1].disabled, false);
+  assert.equal(rows()[4].children[2].children[0].disabled, false);
+  assert.equal(rows()[4].children[2].children[1].disabled, true);
+  assert.equal(rows()[4].children[2].children[0].getAttribute("aria-label"), "Codex Business 위로 이동");
+  assert.equal(rows()[4].children[2].children[1].getAttribute("aria-label"), "Codex Business 아래로 이동");
+  rows()[4].children[2].children[0].click();
+  await flush();
+  assert.deepEqual(savedCalls.at(-1).map(s => s.id), ["my-agy", "codex", "claude", "codex-business", "my-oc"]);
+  assert.equal(chipsEl.children[3].querySelector("span").textContent, "Biz");
+  assert.equal(byId("usageCards").children[3].children[0].querySelector("strong").textContent, "Codex Business");
+  assert.equal(chipsEl.children[4].querySelector("span").textContent, "OC");
+  rows()[3].children[2].children[1].click();
+  await flush();
+  assert.deepEqual(savedCalls.at(-1).map(s => s.id), ["my-agy", "codex", "claude", "my-oc", "codex-business"]);
+  assert.equal(chipsEl.children[4].querySelector("span").textContent, "Biz");
+
+  // Toggle hide on Codex Business -> 4 chips, 4 cols.
+  rows()[4].children[2].children[2].click();
+  await flush();
+  assert.equal(chipsEl.children.length, 4);
+  assert.equal(chipsEl.style["--usage-cols"], "4");
+
+  // Delete Codex Business via 2-step confirm -> quick-add returns.
+  rows()[4].children[2].children[3].click();
+  assert.equal(rows()[4].children[2].children[3].textContent, "확인");
+  rows()[4].children[2].children[3].click();
+  await flush();
+  assert.equal(byId("usageQuickAdd").hidden, false);
+
+  // Custom add via #addUsageForm (profile row hidden for non-codex).
+  byId("usageKindInput").value = "claude";
+  byId("usageKindInput").onchange();
+  assert.equal(byId("usageProfileRow").hidden, true);
+  byId("usageLabelInput").value = "Work";
+  byId("usageTitleInput").value = "Claude Work";
+  byId("usageProfileInput").value = ".codex-ignored";
+  await byId("addUsageBtn").click();
+  await flush();
+  assert.equal(savedCalls.at(-1).at(-1).profile, "");
+  assert.equal(chipsEl.children.length, 5);
+
+  // Hide all -> 0-source "+ 사용량 추가" fallback button opens drawer + usageMgr.
+  for (let i = 0; i < 5; i++) {
+    rows()[0].children[2].children[3].click();
+    rows()[0].children[2].children[3].click();
+    await flush();
+  }
+  assert.equal(chipsEl.children.length, 1);
+  assert.equal(chipsEl.style["--usage-cols"], "1");
+  assert.equal(chipsEl.dataset.single, "true");
+  assert.equal(chipsEl.children[0].textContent, "+ 사용량 추가");
+  byId("usageDrawer").hidden = true;
+  byId("usageMgr").hidden = true;
+  chipsEl.children[0].click();
+  assert.equal(byId("usageDrawer").hidden, false);
+  assert.equal(byId("usageMgr").hidden, false);
+
+  // Reset restores default 4 sources.
+  byId("resetUsageBtn").click();
+  await flush();
+  assert.deepEqual(savedCalls.at(-1).map(s => s.id), ["agy", "codex", "claude", "omp"]);
+  assert.equal(chipsEl.children.length, 4);
+  assert.equal(chipsEl.style["--usage-cols"], "4");
 });

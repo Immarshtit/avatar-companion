@@ -1,16 +1,27 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
-import { usageSnapshot } from "./usage-schema.js";
+import { z } from "zod";
+import { usageProfile, usageSnapshot, usageSource } from "./usage-schema.js";
 
-const ids = ["agy", "codex", "claude", "omp"];
+export const defaultUsageSources = [
+  { id: "agy", kind: "agy", label: "AGY", title: "Antigravity", profile: "", enabled: true },
+  { id: "codex", kind: "codex", label: "Codex", title: "Codex", profile: "", enabled: true },
+  { id: "claude", kind: "claude", label: "Claude", title: "Claude", profile: "", enabled: true },
+  { id: "omp", kind: "omp", label: "OC", title: "OpenCode Go", profile: "", enabled: true },
+];
+const defaultById = new Map(defaultUsageSources.map(source => [source.id, source]));
+const usageSourcesSchema = z.array(usageSource).max(12);
+const codexProfileDirPattern = /^\.codex-([a-z0-9_-]{1,32})$/i;
 const ttl = 15 * 60_000;
 const maxBytes = 256 * 1024;
 const loginPattern = /log[ _-]?in|sign[ _-]?in|not (?:logged|signed) in|not[ _-]?authenticated|unauthenticated|unauthorized|auth(?:entication)?[ _-]?required|expired (?:credentials|token)|\b401\b|로그인/i;
 const notes = {
   login: "CLI에 로그인한 뒤 다시 확인해 주세요.",
   missing: "CLI 설치 경로와 PATH를 확인해 주세요.",
+  profileMissing: "프로필 폴더를 찾을 수 없습니다.",
   timeout: "조회 시간이 20초를 넘었습니다.",
   overflow: "CLI 응답이 너무 큽니다.",
   metered: "무료 사용량 조회 조건을 확인할 수 없어 결과를 제외했습니다.",
@@ -194,9 +205,12 @@ function codexProtocol(child, finish) {
 
 const parsers = { agy: parseAgy, claude: parseClaude, omp: parseOmp };
 
-function runCli(id, args, spawnCli) {
+function runCli(kind, args, spawnCli, env) {
   return new Promise((resolve, reject) => {
-    const child = spawnCli(executable(id), args, { shell: false, windowsHide: true, stdio: "pipe" });
+    const options = env
+      ? { shell: false, windowsHide: true, stdio: "pipe", env }
+      : { shell: false, windowsHide: true, stdio: "pipe" };
+    const child = spawnCli(executable(kind), args, options);
     let stdout = "", stderr = "", bytes = 0, done = false;
     const timer = setTimeout(() => finish(new Error("timeout")), 20_000);
     function finish(err, result) {
@@ -232,28 +246,47 @@ function runCli(id, args, spawnCli) {
     }
     child.on("close", code => {
       if (done) return;
-      if (code !== 0 || id === "codex") return finish(failure(stdout + "\n" + stderr));
-      try { finish(null, parsers[id](stdout)); } catch (err) { fail(err); }
+      if (code !== 0 || kind === "codex") return finish(failure(stdout + "\n" + stderr));
+      try { finish(null, parsers[kind](stdout)); } catch (err) { fail(err); }
     });
     try {
-      if (id === "codex") receive = codexProtocol(child, finish);
+      if (kind === "codex") receive = codexProtocol(child, finish);
       else child.stdin.end();
     } catch (err) { fail(err); }
   });
 }
 
-async function query(id, dataDir, spawnCli) {
-  switch (id) {
-    case "agy": return runCli(id, ["usage", "--json"], spawnCli);
-    case "codex": return runCli(id, ["app-server"], spawnCli);
-    case "omp": return runCli(id, ["usage", "--provider", "opencode-go", "--json", "--redact", "--no-extensions"], spawnCli);
+function resolveCodexProfileEnv(profile, homeDir) {
+  if (!profile) return undefined;
+  if (!usageProfile.safeParse(profile).success || !/^\.codex(?:-[a-z0-9_-]{1,32})?$/i.test(profile)) {
+    throw new Error("profileMissing");
+  }
+  const base = path.resolve(homeDir);
+  const profileDir = path.resolve(base, profile);
+  if (path.dirname(profileDir) !== base) throw new Error("profileMissing");
+  try {
+    if (!fs.statSync(profileDir).isDirectory()) throw new Error("profileMissing");
+  } catch {
+    throw new Error("profileMissing");
+  }
+  return { ...process.env, CODEX_HOME: profileDir };
+}
+
+async function query(source, dataDir, spawnCli, homeDir) {
+  switch (source.kind) {
+    case "agy": return runCli(source.kind, ["usage", "--json"], spawnCli);
+    case "codex": {
+      const env = resolveCodexProfileEnv(source.profile, homeDir);
+      return runCli(source.kind, ["app-server"], spawnCli, env);
+    }
+    case "omp": return runCli(source.kind, ["usage", "--provider", "opencode-go", "--json", "--redact", "--no-extensions"], spawnCli);
     case "claude": {
       fs.mkdirSync(dataDir, { recursive: true });
       const temp = fs.mkdtempSync(path.join(dataDir, ".usage-"));
       try {
         const settings = path.resolve(temp, "settings.json");
         fs.writeFileSync(settings, JSON.stringify({ disableAllHooks: true }), { mode: 0o600 });
-        return await runCli(id, ["-p", "/usage", "--output-format", "json", "--no-session-persistence",
+        return await runCli(source.kind, ["-p", "/usage", "--output-format", "json", "--no-session-persistence",
           "--strict-mcp-config", "--settings", settings], spawnCli);
       } finally {
         await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 3 });
@@ -262,50 +295,184 @@ async function query(id, dataDir, spawnCli) {
   }
 }
 
-function readCache(file) {
+function validateSources(raw) {
+  const parsed = usageSourcesSchema.parse(raw);
+  const seen = new Set();
+  for (const item of parsed) {
+    const key = item.id.toLowerCase();
+    if (seen.has(key)) throw new Error("중복된 사용량 항목 ID가 있습니다: " + item.id);
+    seen.add(key);
+  }
+  return parsed.map(item => ({ ...item }));
+}
+
+function inferMeta(provider) {
+  const fallback = defaultById.get(provider.id);
+  return {
+    kind: provider.kind ?? fallback?.kind,
+    profile: provider.profile ?? "",
+  };
+}
+
+function pendingProvider(source) {
+  return {
+    id: source.id,
+    kind: source.kind,
+    label: source.label,
+    title: source.title,
+    profile: source.profile,
+    status: "pending",
+    checkedAt: null,
+    highestUsedPct: null,
+    limits: [],
+  };
+}
+
+function matchProvider(source, previous) {
+  if (!previous || previous.id !== source.id) return false;
+  const meta = inferMeta(previous);
+  return meta.kind === source.kind && meta.profile === source.profile;
+}
+
+export function detectProfiles(homeDir = os.homedir()) {
+  try {
+    const entries = fs.readdirSync(homeDir, { withFileTypes: true });
+    const detected = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const match = codexProfileDirPattern.exec(entry.name);
+      if (!match) continue;
+      const suffix = match[1];
+      const words = suffix.split(/[-_]+/).filter(Boolean);
+      const titleSuffix = words.map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ") || suffix;
+      const title = ("Codex " + titleSuffix).slice(0, 32).trim();
+      const shortRaw = suffix.toLowerCase() === "business" ? "Biz"
+        : (titleSuffix.length <= 10 ? titleSuffix : words[0] ? words[0][0].toUpperCase() + words[0].slice(1).toLowerCase() : suffix);
+      const label = shortRaw.slice(0, 12).trim() || "Codex";
+      detected.push({ kind: "codex", profile: entry.name, title, label });
+    }
+    detected.sort((a, b) => a.profile.toLowerCase().localeCompare(b.profile.toLowerCase()));
+    return detected.slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+function readConfig(file) {
+  try {
+    if (fs.statSync(file).size > maxBytes) return defaultUsageSources.map(s => ({ ...s }));
+    return validateSources(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return defaultUsageSources.map(s => ({ ...s }));
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  const temp = file + "." + process.pid + ".tmp";
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch (err) {
+    try { fs.rmSync(temp, { force: true }); } catch { /* Best effort. */ }
+    throw err;
+  }
+}
+
+function readCache(file, sources, homeDir) {
   try {
     if (fs.statSync(file).size > maxBytes) return;
     const snapshot = usageSnapshot.parse(JSON.parse(fs.readFileSync(file, "utf8")));
-    if (snapshot.checkedAt <= Date.now() && ids.every((id, i) => snapshot.providers[i]?.id === id)) return snapshot;
+    if (snapshot.checkedAt !== null && snapshot.checkedAt > Date.now()) return;
+    const enabled = sources.filter(source => source.enabled !== false);
+    const providers = enabled.map(source => {
+      const previous = snapshot.providers.find(item => matchProvider(source, item));
+      return previous
+        ? { ...previous, kind: source.kind, label: source.label, title: source.title, profile: source.profile }
+        : pendingProvider(source);
+    });
+    return {
+      checkedAt: snapshot.checkedAt,
+      refreshing: false,
+      sources: sources.map(source => ({ ...source })),
+      detectedProfiles: detectProfiles(homeDir),
+      providers,
+    };
   } catch { /* Missing or corrupt cache. */ }
 }
 
 function writeCache(file, snapshot) {
-  const temp = file + "." + process.pid + ".tmp";
   try {
-    fs.writeFileSync(temp, JSON.stringify(snapshot), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeJsonAtomic(file, snapshot);
   } catch {
     // Keep the in-memory snapshot usable even when the data directory is read-only.
-    try { fs.rmSync(temp, { force: true }); } catch { /* Best effort. */ }
   }
 }
 
-export function createUsageManager(dataDir, spawnCli = spawn) {
+export function createUsageManager(dataDir, spawnCli = spawn, options = {}) {
+  const homeDir = options.homeDir ?? os.homedir();
+  const configFile = path.join(dataDir, "usage-config.json");
   const file = path.join(dataDir, "usage-cache.json");
-  let cached = readCache(file) ?? {
+  let sources = readConfig(configFile);
+  let configVersion = 0;
+  let queuedRefresh = false;
+  let cached = readCache(file, sources, homeDir) ?? {
     checkedAt: null,
-    providers: ids.map(id => ({ id, status: "pending", checkedAt: null, highestUsedPct: null, limits: [] })),
+    sources: sources.map(source => ({ ...source })),
+    detectedProfiles: detectProfiles(homeDir),
+    providers: sources.filter(source => source.enabled !== false).map(pendingProvider),
   };
   let inFlight;
   async function collect() {
+    const version = configVersion;
+    const targetSources = sources.map(source => ({ ...source }));
+    const enabled = targetSources.filter(source => source.enabled !== false);
     // Defer executable discovery and process startup until the state response has been sent.
     await new Promise(resolve => setImmediate(resolve));
-    const results = await Promise.allSettled(ids.map(id => query(id, dataDir, spawnCli)));
+    const results = await Promise.allSettled(enabled.map(source => query(source, dataDir, spawnCli, homeDir)));
     const checkedAt = Date.now();
+    if (version !== configVersion) return { ...cached, refreshing: true };
+    const prevById = new Map(cached.providers.map(item => [item.id, item]));
     const providers = results.map((result, i) => {
-      const id = ids[i];
-      if (result.status === "fulfilled") return { id, checkedAt, status: "ok", stale: false, ...result.value };
-      const previous = cached.providers[i];
+      const source = enabled[i];
+      if (result.status === "fulfilled") {
+        return {
+          id: source.id,
+          kind: source.kind,
+          label: source.label,
+          title: source.title,
+          profile: source.profile,
+          checkedAt,
+          status: "ok",
+          stale: false,
+          ...result.value,
+        };
+      }
+      const candidate = prevById.get(source.id);
+      const previous = matchProvider(source, candidate) ? candidate : pendingProvider(source);
       const reason = result.reason?.message;
       const status = reason === "login" ? "login" : "error";
       const stale = previous.limits.length > 0;
       return {
-        ...previous, status, stale, checkedAt: stale ? previous.checkedAt : checkedAt,
+        ...previous,
+        id: source.id,
+        kind: source.kind,
+        label: source.label,
+        title: source.title,
+        profile: source.profile,
+        status,
+        stale,
+        checkedAt: stale ? previous.checkedAt : checkedAt,
         note: Object.hasOwn(notes, reason) ? notes[reason] : notes.invalid,
       };
     });
-    cached = { providers, checkedAt, refreshing: false };
+    cached = {
+      sources: targetSources,
+      detectedProfiles: detectProfiles(homeDir),
+      providers,
+      checkedAt,
+      refreshing: false,
+    };
     writeCache(file, cached);
     return cached;
   }
@@ -314,12 +481,47 @@ export function createUsageManager(dataDir, spawnCli = spawn) {
     if (!force && cached.checkedAt && Date.now() - cached.checkedAt < 15_000) {
       return Promise.resolve({ ...cached, refreshing: false });
     }
-    inFlight = collect().finally(() => { inFlight = undefined; });
+    inFlight = collect().finally(() => {
+      inFlight = undefined;
+      if (queuedRefresh) {
+        queuedRefresh = false;
+        void refresh(true);
+      }
+    });
     return inFlight;
+  }
+  function setSources(nextSources) {
+    const validated = validateSources(nextSources);
+    writeJsonAtomic(configFile, validated);
+    configVersion++;
+    const prevById = new Map(cached.providers.map(item => [item.id, item]));
+    let addedNew = false;
+    const providers = validated.filter(source => source.enabled !== false).map(source => {
+      const previous = prevById.get(source.id);
+      if (matchProvider(source, previous)) {
+        return { ...previous, kind: source.kind, label: source.label, title: source.title, profile: source.profile };
+      }
+      addedNew = true;
+      return pendingProvider(source);
+    });
+    sources = validated;
+    cached = {
+      checkedAt: cached.checkedAt,
+      sources: validated.map(source => ({ ...source })),
+      detectedProfiles: detectProfiles(homeDir),
+      providers,
+      refreshing: Boolean(inFlight) || addedNew,
+    };
+    writeCache(file, { ...cached, refreshing: false });
+    if (addedNew) {
+      if (inFlight) queuedRefresh = true;
+      else void refresh(true);
+    }
+    return { ...cached, refreshing: Boolean(inFlight) || queuedRefresh };
   }
   function getCachedSnapshot(background = true) {
     if (background && (!cached.checkedAt || Date.now() - cached.checkedAt > ttl)) void refresh();
-    return { ...cached, refreshing: Boolean(inFlight) };
+    return { ...cached, refreshing: Boolean(inFlight) || queuedRefresh };
   }
-  return { getCachedSnapshot, refresh };
+  return { getCachedSnapshot, refresh, setSources };
 }

@@ -10,7 +10,7 @@ Google Antigravity 사이드 패널에 실시간 AI 활동, 5종 상태 모션·
 - **5 Live Lifecycle States**: `idle`, `working`, `waiting` (`ask_question` / background task), `celebrate`, and `waking` (after idle timeout; default 5 min via `AVATAR_WAKE_DELAY_MS`).
 - **Static-Thumbnail Presets**: Save, switch, overwrite, and delete character presets with validated static thumbnails (`PNG`/`JPEG`/`WebP` ≤ 256 KiB) and chunked uploads.
 - **MP4 / GIF → WebP Converter (Optional FFmpeg)**: Converts local animations to square looping WebP files with `cover` / `contain` / `stretch` aspect modes and `light` / `standard` / `high` size tiers, while archiving originals in `source_mp4/`.
-- **Multi-CLI AI Usage Strip**: Polls locally installed `agy`, `codex`, `claude`, and `omp` (`opencode-go`) CLIs for quota percentages and reset countdowns (hover popover + expandable detail drawer).
+- **Dynamic Multi-CLI AI Usage Strip**: Polls locally installed `agy`, `codex`, `claude`, and `omp` (`opencode-go`) CLIs for quota percentages and reset countdowns (hover popover + expandable detail drawer). Add, hide, delete, or reorder up to 12 sources inline (`usage-config.json` via `사용량 관리`), including extra Codex profile folders auto-detected from `~/.codex-*` names with isolated `CODEX_HOME`.
 - **Zero Broken Images Out of the Box**: Falls back to `assets/logo.png` automatically when `assets/avatar-base.png` is absent.
 
 ## States & Hook Triggers / 상태 및 훅 트리거

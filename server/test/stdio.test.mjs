@@ -91,6 +91,9 @@ test("MCP stdio tools, concurrent state reads and embedded panel", { timeout: 45
   const refresh = tools.find(tool => tool.name === "refresh_usage");
   assert.deepEqual(refresh._meta.ui.visibility, ["app"]);
   assert.equal(refresh.inputSchema.properties.force.type, "boolean");
+  const saveSources = tools.find(tool => tool.name === "save_usage_sources");
+  assert.deepEqual(saveSources?._meta.ui.visibility, ["app"]);
+  assert.equal(saveSources?.inputSchema.properties.sources.type, "array");
   console.log("tools/list refresh_usage visibility=" + JSON.stringify(refresh._meta.ui.visibility));
   const start = performance.now();
   const first = await call("get_mascot_state");
@@ -125,7 +128,7 @@ test("MCP stdio tools, concurrent state reads and embedded panel", { timeout: 45
   const bytes = Buffer.byteLength(html);
   assert.ok(bytes < 9 * 1024 * 1024);
   assert.match(html, /^<!doctype html>/i);
-  assert.match(html, /<\/nav>\s*<div id="usageStrip"[^]*?id="usageChips"[^]*?id="usageRefresh"[^]*?id="usageDrawer"[^>]*hidden><\/div>\s*<section role="tabpanel"/);
+  assert.match(html, /<\/nav>\s*<div id="usageStrip"[^]*?id="usageChips"[^]*?id="usageRefresh"[^]*?id="usageDrawer"[^>]*hidden>[^]*?id="usageCards"[^]*?id="toggleUsageMgr"[^]*?id="usageMgr"[^>]*hidden[^]*?<\/div>\s*<section role="tabpanel"/);
   assert.doesNotMatch(html, /<!--AVATAR_/);
   const bootstrap = JSON.parse(html.match(/<script id="avatar-bootstrap" type="application\/json">(.*?)<\/script>/s)[1]);
   const files = [];
@@ -152,6 +155,27 @@ test("MCP stdio tools, concurrent state reads and embedded panel", { timeout: 45
   };
   assert.equal((await call("set_mascot_name", { name: "  별이  " })).mascotName, "별이");
   for (const name of ["  ", "x".repeat(25)]) await reject("set_mascot_name", { name });
+  await reject("save_usage_sources", { sources: [{ id: "bad", kind: "codex", label: "Bad", title: "Bad", profile: "../oops" }] });
+  await reject("save_usage_sources", { sources: [
+    { id: "dup", kind: "codex", label: "A", title: "A" },
+    { id: "DUP", kind: "codex", label: "B", title: "B" },
+  ] });
+  const savedSources = await call("save_usage_sources", { sources: [
+    { id: "agy", kind: "agy", label: "AGY", title: "Antigravity", profile: "", enabled: true },
+    { id: "codex", kind: "codex", label: "Codex", title: "Codex", profile: "", enabled: true },
+    { id: "claude", kind: "claude", label: "Claude", title: "Claude", profile: "", enabled: true },
+    { id: "omp", kind: "omp", label: "OC", title: "OpenCode Go", profile: "", enabled: true },
+    { id: "custom-oc", kind: "omp", label: "OC2", title: "OpenCode 2", profile: "", enabled: false },
+  ] });
+  assert.equal(savedSources.usage.sources.length, 5);
+  assert.equal(savedSources.usage.providers.length, 4);
+  assert.equal(fs.existsSync(path.join(dir, "usage-config.json")), true);
+  await call("save_usage_sources", { sources: [
+    { id: "agy", kind: "agy", label: "AGY", title: "Antigravity", profile: "", enabled: true },
+    { id: "codex", kind: "codex", label: "Codex", title: "Codex", profile: "", enabled: true },
+    { id: "claude", kind: "claude", label: "Claude", title: "Claude", profile: "", enabled: true },
+    { id: "omp", kind: "omp", label: "OC", title: "OpenCode Go", profile: "", enabled: true },
+  ] });
   for (const args of [{}, { target: "now" }, { target: "motions" }, { target: "presets" }]) {
     assert.deepEqual(await call("open_folder", args), { opened: true, simulated: true });
   }

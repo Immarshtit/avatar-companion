@@ -184,22 +184,74 @@ function showFiles(data) {
   byId("reloadMotions").hidden = byId("reloadFiles").hidden = !changed;
 }
 
-const services = [
-  { id: "agy", title: "Antigravity", label: "AGY" },
-  { id: "codex", title: "Codex", label: "Codex" },
-  { id: "claude", title: "Claude", label: "Claude" },
-  { id: "omp", title: "OpenCode Go", label: "OC", icon: "opencode" },
+const defaultServices = [
+  { id: "agy", kind: "agy", title: "Antigravity", label: "AGY", profile: "", enabled: true },
+  { id: "codex", kind: "codex", title: "Codex", label: "Codex", profile: "", enabled: true },
+  { id: "claude", kind: "claude", title: "Claude", label: "Claude", profile: "", enabled: true },
+  { id: "omp", kind: "omp", title: "OpenCode Go", label: "OC", profile: "", enabled: true },
 ];
+const kindIcons = { agy: "agy", codex: "codex", claude: "claude", omp: "opencode" };
+const kindDefaults = {
+  agy: { title: "Antigravity", label: "AGY" },
+  codex: { title: "Codex", label: "Codex" },
+  claude: { title: "Claude", label: "Claude" },
+  omp: { title: "OpenCode Go", label: "OC" },
+};
+const profilePattern = /^(?:\.(?:codex|claude|omp|agy)(?:-[a-z0-9_-]{1,32})?)?$/i;
+const usageChips = byId("usageChips");
+const usageCards = byId("usageCards");
+const usageMgr = byId("usageMgr");
+const toggleUsageMgr = byId("toggleUsageMgr");
+const usageSourceList = byId("usageSourceList");
+const usageQuickAdd = byId("usageQuickAdd");
+const usageKindInput = byId("usageKindInput");
+const usageLabelInput = byId("usageLabelInput");
+const usageTitleInput = byId("usageTitleInput");
+const usageProfileInput = byId("usageProfileInput");
+const usageProfileRow = byId("usageProfileRow");
+const usageMgrStatus = byId("usageMgrStatus");
 const drawer = byId("usageDrawer");
 const usageRefresh = byId("usageRefresh");
 const usageStrip = byId("usageStrip");
 const popover = byId("usagePopover");
+let services = [];
+let configuredSources = defaultServices.map(item => ({ ...item }));
+let detectedProfiles = [];
+let deletingSourceId = "";
+let savingUsage = false;
+let lastChipKey = "";
+let lastUsageMgr = "";
 let hoveredServiceId;
 let hoverTimer;
 let hideTimer;
 let countdowns = [];
 let manualRefresh = false;
 let lastUsage = "";
+
+function usageCols(count) {
+  if (count <= 1) return 1;
+  if (count <= 4) return count;
+  if (count <= 6) return 3;
+  return 4;
+}
+
+function inferServiceMeta(provider) {
+  const byIdDefault = defaultServices.find(item => item.id === provider.id);
+  const kind = provider.kind || (kindIcons[provider.id] ? provider.id : byIdDefault?.kind || "codex");
+  const defaults = kindDefaults[kind] || kindDefaults.codex;
+  return {
+    id: provider.id,
+    kind,
+    label: provider.label || (byIdDefault && kind === byIdDefault.kind ? byIdDefault.label : defaults.label),
+    title: provider.title || (byIdDefault && kind === byIdDefault.kind ? byIdDefault.title : defaults.title),
+    profile: provider.profile ?? "",
+    enabled: provider.enabled !== false,
+  };
+}
+
+function serviceIcon(kind) {
+  return kindIcons[kind] ?? "codex";
+}
 
 function severity(pct) {
   return pct == null ? "" : pct >= 90 ? "high" : pct >= 70 ? "warning" : "normal";
@@ -236,7 +288,7 @@ function usageTitle(service) {
   const title = element("div", "", "usage-title");
   const badge = element("span", caption);
   badge.dataset.level = data?.stale || status === "login" ? "warning" : status === "ok" ? "normal" : status === "error" ? "high" : "";
-  title.append(icon(service.icon ?? service.id), element("strong", service.title), badge);
+  title.append(icon(serviceIcon(service.kind)), element("strong", service.title), badge);
   return title;
 }
 
@@ -291,12 +343,20 @@ function updateCountdowns() {
 function positionPopover() {
   if (!hoveredServiceId) return;
   const index = services.findIndex(service => service.id === hoveredServiceId);
+  if (index < 0) return;
   const strip = usageStrip.getBoundingClientRect?.();
   const chip = services[index].chip.getBoundingClientRect?.();
+  const cols = usageCols(services.length);
   const fraction = strip?.width && chip?.width
     ? (chip.left - strip.left + chip.width / 2) / strip.width
-    : (index + 0.5) / services.length;
+    : (index % cols + 0.5) / cols;
   popover.style.setProperty("--tip-x", fraction * 100 + "%");
+  if (strip?.width && chip?.bottom != null) {
+    const maxBottom = Math.max(...services.map(item => item.chip.getBoundingClientRect?.()?.bottom ?? 0));
+    popover.dataset.caret = maxBottom - chip.bottom > 4 ? "hidden" : "shown";
+  } else {
+    delete popover.dataset.caret;
+  }
 }
 
 function renderPopover() {
@@ -304,8 +364,8 @@ function renderPopover() {
   if (!service) return;
   const { data } = service;
   countdowns = [];
-  const rows = quotaRows(data?.limits, service.id === "omp");
-  const subRows = service.id === "agy" ? quotaRows(data?.subLimits) : [];
+  const rows = quotaRows(data?.limits, service.kind === "omp");
+  const subRows = service.kind === "agy" ? quotaRows(data?.subLimits) : [];
   if (subRows.length) rows.push(element("h3", "AGY Claude/GPT"), ...subRows);
   if (!rows.length) {
     const fallback = data?.status === "login" ? "로그인이 필요합니다."
@@ -360,6 +420,240 @@ popover.onmouseleave = leaveUsage;
 document.addEventListener("keydown", onDocumentKeydown);
 window.addEventListener("resize", positionPopover);
 
+function syncUsageProfileRow() {
+  const kind = usageKindInput.value || "codex";
+  usageProfileRow.hidden = kind !== "codex";
+}
+
+function setUsageMgrOpen(open) {
+  usageMgr.hidden = !open;
+  toggleUsageMgr.setAttribute("aria-expanded", String(open));
+  if (open) syncUsageProfileRow();
+}
+
+function setDrawerOpen(open, openManager = false) {
+  drawer.hidden = !open;
+  for (const item of services) item.chip.setAttribute("aria-expanded", String(open));
+  if (openManager) setUsageMgrOpen(true);
+}
+
+function makeSourceId(kind, profile, title, existing) {
+  const taken = new Set(existing.map(item => item.id.toLowerCase()));
+  const raw = (profile ? profile.replace(/^\./, "") : kind + "-" + title)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[^a-z0-9]+|[-_]+$/g, "")
+    .slice(0, 32);
+  const base = raw || kind;
+  if (!taken.has(base)) return base;
+  for (let n = 2; n <= 99; n++) {
+    const suffix = "-" + n;
+    const candidate = base.slice(0, 32 - suffix.length) + suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return kind + "-" + Date.now().toString(36).slice(-6);
+}
+
+async function saveUsageSources(nextSources, successMessage) {
+  if (savingUsage) return;
+  savingUsage = true;
+  revision++;
+  usageMgrStatus.dataset.error = "false";
+  usageMgrStatus.textContent = "저장 중…";
+  try {
+    const response = await call("save_usage_sources", { sources: nextSources }, 15_000);
+    deletingSourceId = "";
+    const updated = snapshot.parse(response.structuredContent);
+    if (current) current.usage = updated.usage;
+    lastUsage = "";
+    showUsage(updated.usage);
+    usageMgrStatus.textContent = successMessage;
+    return true;
+  } catch (error) {
+    usageMgrStatus.dataset.error = "true";
+    usageMgrStatus.textContent = error.message || "사용량 항목을 저장하지 못했습니다.";
+    return false;
+  } finally {
+    savingUsage = false;
+  }
+}
+
+function renderUsageManager() {
+  const key = JSON.stringify([configuredSources, detectedProfiles, deletingSourceId]);
+  if (lastUsageMgr === key) return;
+  lastUsageMgr = key;
+  const rows = configuredSources.map((source, index) => {
+    const row = element("div", "", "usage-source-row");
+    row.dataset.enabled = String(source.enabled !== false);
+    const info = element("div", "", "usage-source-info");
+    info.append(element("strong", source.title), element("span", source.label));
+    if (source.profile) info.append(element("span", source.profile, "usage-profile-badge"));
+    const actions = element("div", "", "usage-source-actions");
+    const moveSource = delta => {
+      const target = index + delta;
+      if (target < 0 || target >= configuredSources.length) return;
+      const next = configuredSources.map(item => ({ ...item }));
+      [next[index], next[target]] = [next[target], next[index]];
+      void saveUsageSources(next, `${source.title} 순서를 바꿨습니다.`);
+    };
+    const upBtn = action("↑", () => moveSource(-1));
+    upBtn.type = "button";
+    upBtn.className = "usage-move";
+    upBtn.disabled = index === 0;
+    upBtn.setAttribute("aria-label", `${source.title} 위로 이동`);
+    upBtn.title = "위로 이동";
+    const downBtn = action("↓", () => moveSource(1));
+    downBtn.type = "button";
+    downBtn.className = "usage-move";
+    downBtn.disabled = index === configuredSources.length - 1;
+    downBtn.setAttribute("aria-label", `${source.title} 아래로 이동`);
+    downBtn.title = "아래로 이동";
+    const toggleBtn = action(source.enabled === false ? "숨김" : "표시", () => {
+      const next = configuredSources.map(item =>
+        item.id === source.id ? { ...item, enabled: item.enabled === false } : item
+      );
+      void saveUsageSources(next, source.enabled === false ? `${source.title} 항목을 표시합니다.` : `${source.title} 항목을 숨겼습니다.`);
+    });
+    toggleBtn.type = "button";
+    toggleBtn.setAttribute("aria-pressed", String(source.enabled !== false));
+    toggleBtn.setAttribute("aria-label", `${source.title} 표시 전환`);
+    if (deletingSourceId === source.id) {
+      const confirmBtn = action("확인", () => {
+        const next = configuredSources.filter(item => item.id !== source.id);
+        void saveUsageSources(next, `${source.title} 항목을 삭제했습니다.`);
+      }, true);
+      confirmBtn.type = "button";
+      confirmBtn.className = "usage-accent";
+      const cancelBtn = action("취소", () => {
+        deletingSourceId = "";
+        renderUsageManager();
+      });
+      cancelBtn.type = "button";
+      actions.append(upBtn, downBtn, toggleBtn, confirmBtn, cancelBtn);
+    } else {
+      const delBtn = action("삭제", () => {
+        deletingSourceId = source.id;
+        renderUsageManager();
+      });
+      delBtn.type = "button";
+      actions.append(upBtn, downBtn, toggleBtn, delBtn);
+    }
+    row.append(icon(serviceIcon(source.kind)), info, actions);
+    return row;
+  });
+  usageSourceList.replaceChildren(...(rows.length
+    ? rows
+    : [element("p", "표시할 사용량 항목이 없습니다. 항목을 추가하거나 기본 4개를 복원해 주세요.", "hint")]));
+
+  const suggestions = detectedProfiles.filter(profile =>
+    !configuredSources.some(source =>
+      source.kind === profile.kind && (source.profile || "").toLowerCase() === profile.profile.toLowerCase()
+    )
+  );
+  usageQuickAdd.hidden = !suggestions.length;
+  if (suggestions.length) {
+    const chips = suggestions.map(profile => {
+      const btn = element("button", `+ ${profile.title} (${profile.profile})`);
+      btn.type = "button";
+      btn.onclick = () => {
+        if (configuredSources.length >= 12) {
+          usageMgrStatus.dataset.error = "true";
+          usageMgrStatus.textContent = "최대 12개까지 추가할 수 있습니다.";
+          return;
+        }
+        const id = makeSourceId(profile.kind, profile.profile, profile.title, configuredSources);
+        const next = [...configuredSources, { id, kind: profile.kind, label: profile.label, title: profile.title, profile: profile.profile, enabled: true }];
+        void saveUsageSources(next, `${profile.title} 항목을 추가했습니다.`);
+      };
+      return btn;
+    });
+    usageQuickAdd.replaceChildren(element("small", "감지된 프로필"), ...chips);
+  } else {
+    usageQuickAdd.replaceChildren();
+  }
+}
+
+toggleUsageMgr.onclick = () => setUsageMgrOpen(usageMgr.hidden);
+usageKindInput.onchange = syncUsageProfileRow;
+byId("addUsageBtn").onclick = async () => {
+  if (configuredSources.length >= 12) {
+    usageMgrStatus.dataset.error = "true";
+    usageMgrStatus.textContent = "최대 12개까지 추가할 수 있습니다.";
+    return;
+  }
+  const kind = usageKindInput.value || "codex";
+  const label = usageLabelInput.value.trim();
+  const title = usageTitleInput.value.trim();
+  const profile = kind === "codex" ? usageProfileInput.value.trim() : "";
+  if (!label) {
+    usageMgrStatus.dataset.error = "true";
+    usageMgrStatus.textContent = "짧은 라벨을 입력해 주세요.";
+    usageLabelInput.focus();
+    return;
+  }
+  if (!title) {
+    usageMgrStatus.dataset.error = "true";
+    usageMgrStatus.textContent = "표시 이름을 입력해 주세요.";
+    usageTitleInput.focus();
+    return;
+  }
+  if (profile && !profilePattern.test(profile)) {
+    usageMgrStatus.dataset.error = "true";
+    usageMgrStatus.textContent = "프로필 폴더는 .codex-이름 형식이어야 합니다.";
+    usageProfileInput.focus();
+    return;
+  }
+  const id = makeSourceId(kind, profile, title, configuredSources);
+  const next = [...configuredSources, { id, kind, label, title, profile, enabled: true }];
+  if (await saveUsageSources(next, `${title} 항목을 추가했습니다.`)) {
+    usageLabelInput.value = "";
+    usageTitleInput.value = "";
+    usageProfileInput.value = "";
+  }
+};
+byId("resetUsageBtn").onclick = () =>
+  void saveUsageSources(defaultServices.map(item => ({ ...item })), "기본 4개 항목을 복원했습니다.");
+
+function syncUsageChips(activeList) {
+  const key = JSON.stringify(activeList.map(item => [item.id, item.kind, item.label, item.title, item.profile]));
+  if (lastChipKey === key) return;
+  lastChipKey = key;
+  if (hoveredServiceId && !activeList.some(item => item.id === hoveredServiceId)) closePopover();
+  usageChips.style.setProperty("--usage-cols", String(usageCols(activeList.length)));
+  usageChips.dataset.single = String(activeList.length <= 1);
+  if (!activeList.length) {
+    services = [];
+    const addBtn = element("button", "+ 사용량 추가", "usage-chip usage-add");
+    addBtn.type = "button";
+    addBtn.setAttribute("aria-controls", drawer.id);
+    addBtn.setAttribute("aria-expanded", String(!drawer.hidden));
+    addBtn.onclick = () => {
+      closePopover();
+      setDrawerOpen(true, true);
+    };
+    usageChips.replaceChildren(addBtn);
+    return;
+  }
+  services = activeList.map(item => {
+    const service = { ...item };
+    const chip = element("button", "", "usage-chip");
+    chip.type = "button";
+    chip.removeAttribute("title");
+    chip.setAttribute("aria-controls", drawer.id);
+    chip.setAttribute("aria-expanded", String(!drawer.hidden));
+    chip.append(icon(serviceIcon(service.kind)), element("span", service.label), element("b", "--"));
+    chip.onmouseenter = () => enterChip(service);
+    chip.onmouseleave = leaveUsage;
+    chip.onclick = () => {
+      closePopover();
+      setDrawerOpen(drawer.hidden);
+    };
+    service.chip = chip;
+    return service;
+  });
+  usageChips.replaceChildren(...services.map(item => item.chip));
+}
+
 function appendLimits(card, limits) {
   for (const row of limits) {
     const line = element("div", "", "usage-line");
@@ -384,6 +678,12 @@ function showUsage(usage) {
     return;
   }
   lastUsage = key;
+  const activeList = usage?.providers ? usage.providers.map(inferServiceMeta) : defaultServices.map(item => ({ ...item }));
+  configuredSources = usage?.sources
+    ? usage.sources.map(item => ({ ...item }))
+    : activeList.map(item => ({ ...item, enabled: true }));
+  detectedProfiles = usage?.detectedProfiles ? usage.detectedProfiles.map(item => ({ ...item })) : [];
+  syncUsageChips(activeList);
   const cards = services.map(service => {
     const data = usage?.providers.find(item => item.id === service.id);
     const status = data?.status ?? "pending";
@@ -408,32 +708,18 @@ function showUsage(usage) {
     card.append(title);
     if (data?.note) card.append(element("p", data.note));
     appendLimits(card, data?.limits ?? []);
-    if (data?.subLimits?.length) {
+    if (service.kind === "agy" && data?.subLimits?.length) {
       card.append(element("h3", "AGY Claude/GPT"));
       appendLimits(card, data.subLimits);
     }
     return card;
   });
-  drawer.replaceChildren(...cards);
+  usageCards.replaceChildren(...cards);
+  renderUsageManager();
   if (hoveredServiceId) renderPopover();
 }
 
-for (const service of services) {
-  const chip = element("button", "", "usage-chip");
-  chip.removeAttribute("title");
-  chip.setAttribute("aria-controls", drawer.id);
-  chip.setAttribute("aria-expanded", "false");
-  chip.append(icon(service.icon ?? service.id), element("span", service.label), element("b", "--"));
-  chip.onmouseenter = () => enterChip(service);
-  chip.onmouseleave = leaveUsage;
-  chip.onclick = () => {
-    closePopover();
-    drawer.hidden = !drawer.hidden;
-    for (const item of services) item.chip.setAttribute("aria-expanded", String(!drawer.hidden));
-  };
-  service.chip = chip;
-  byId("usageChips").append(chip);
-}
+syncUsageProfileRow();
 showUsage();
 
 // A manual query may take 20 seconds. Keep polling activity and handling mode changes meanwhile.

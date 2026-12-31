@@ -101,13 +101,16 @@ h1 {font-size:21px;letter-spacing:-.7px;line-height:1.4}
 [role="tab"][aria-selected="true"] {color:var(--rose);background:var(--bg);box-shadow:0 1px 5px #43232c1a,0 0 0 1px #47263006}
 [role="tabpanel"] {padding-top:14px;width:100%;min-width:0;overflow-x:clip}
 #usageStrip {position:relative;display:flex;align-items:center;gap:6px;margin-top:10px;font-variant-numeric:tabular-nums}
-#usageChips {flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#usageChips {flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--usage-cols,4),minmax(0,1fr));gap:5px}
 .usage-chip,#usageRefresh {
   border:1px solid var(--divider);border-radius:30px;display:flex;align-items:center;justify-content:center;
   min-height:28px;gap:3px;font-weight:600;font-size:11px;line-height:1.25;letter-spacing:-.2px;white-space:nowrap;
 }
+.usage-chip {gap:4px;padding:0 6px;text-align:center}
+.usage-chip.usage-add {color:var(--rose);background:var(--blush);border-color:color-mix(in srgb,var(--rose) 30%,var(--edge))}
 .usage-chip:hover,#usageRefresh:hover,.usage-chip[aria-expanded="true"],.usage-chip[aria-describedby] {background:var(--soft);border-color:var(--edge)}
 .usage-chip svg,#usageDrawer svg {width:13px;height:13px}
+.usage-chip svg {display:block;flex:none}
 .usage-chip b {color:var(--level,var(--muted));font-weight:700}
 .usage-chip[data-stale="true"] b {text-decoration:underline dotted;text-underline-offset:2px}
 [data-level="normal"] {--level:var(--leaf)}
@@ -127,6 +130,7 @@ h1 {font-size:21px;letter-spacing:-.7px;line-height:1.4}
   width:9px;height:9px;transform:translateX(-50%) rotate(45deg);
   background:var(--bg);border-top:1px solid var(--edge);border-left:1px solid var(--edge)
 }
+#usagePopover[data-caret="hidden"]::before {display:none}
 #usagePopover .usage-title {gap:7px;margin-bottom:4px}
 #usagePopover .usage-title span {margin-left:auto}
 #usagePopover h3 {margin:2px 0 0;border-top:1px solid var(--divider);padding-top:10px;font-size:11px;color:var(--muted)}
@@ -141,27 +145,71 @@ h1 {font-size:21px;letter-spacing:-.7px;line-height:1.4}
 #usageDrawer {margin-top:9px;padding:0 12px;border:1px solid var(--edge);border-radius:16px;font-variant-numeric:tabular-nums}
 .usage-card {padding:12px 0}
 .usage-card+.usage-card {border-top:1px solid var(--divider)}
-.usage-title,.usage-line {display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
+.usage-title {display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
 .usage-title span {padding:2px 6px;border-radius:20px;font-size:10px;font-weight:650;
   color:var(--level,var(--muted));background:color-mix(in srgb,currentColor 10%,var(--bg))}
 .usage-title time {margin-left:auto;font-size:10px}
 .usage-card p {margin-top:6px;color:var(--muted);font-size:11px}
 .usage-card h3 {font-size:11px;letter-spacing:.2px;color:var(--muted);margin:12px 0 0}
-.usage-line {margin-top:7px;font-size:11px}
-.usage-line b {font-weight:600}
-.usage-line span {color:var(--muted);margin-left:auto}
-.usage-line b+span {color:var(--level);font-weight:600}
+.usage-line {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:2px 6px;margin-top:7px;font-size:11px}
+.usage-line b {grid-column:1;justify-self:start;font-weight:600;white-space:nowrap}
+.usage-line span {color:var(--muted);margin-left:0}
+.usage-line b+span {grid-column:2;justify-self:center;text-align:center;color:var(--level);font-weight:600;white-space:nowrap}
+.usage-line span:last-child {grid-column:3;justify-self:end;text-align:right;white-space:nowrap}
 .usage-track {height:5px;border-radius:5px;background:var(--soft);margin-top:3px;overflow:hidden}
 .usage-track i {display:block;height:100%;border-radius:inherit;background:var(--level)}
+.usage-drawer-footer {display:flex;justify-content:flex-end;padding:8px 0 10px;border-top:1px solid var(--divider)}
+.usage-drawer-footer button,#usageMgr button {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:600;
+  padding:4px 9px;min-height:26px;border-radius:9px;background:var(--soft);color:var(--text);white-space:nowrap;
+}
+.usage-drawer-footer button:hover,#usageMgr button:hover {box-shadow:inset 0 0 0 1px currentColor;color:var(--rose)}
+#usageMgr button:disabled {opacity:.35;cursor:default;box-shadow:none;color:var(--muted)}
+#toggleUsageMgr[aria-expanded="true"],#usageMgr .usage-accent {color:var(--rose);background:var(--blush)}
+#usageMgr {border-top:1px solid var(--divider);padding:10px 0 12px;display:grid;gap:9px}
+#usageMgr h3 {margin:0;font-size:12px;font-weight:700;color:var(--text)}
+#usageSourceList {display:grid;gap:6px}
+.usage-source-row {display:flex;align-items:center;gap:7px;padding:7px 8px;border:1px solid var(--divider);border-radius:11px;min-width:0}
+.usage-source-row[data-enabled="false"] {opacity:.62}
+.usage-source-info {flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px}
+.usage-source-info strong {font-size:12px;font-weight:650}
+.usage-source-info span,.usage-profile-badge {font-size:10px;padding:1px 6px;border-radius:8px;background:var(--soft);color:var(--muted)}
+.usage-source-actions {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:3px;flex:none}
+#usageMgr .usage-move {min-width:26px;padding:4px 6px}
+#usageQuickAdd {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+#usageQuickAdd small {font-size:11px;width:100%}
+#usageQuickAdd button {background:var(--blush);color:var(--rose);border-radius:16px;font-size:11px}
+#addUsageForm {display:grid;gap:7px;padding:9px;border:1px solid var(--divider);border-radius:12px;background:var(--soft)}
+#addUsageForm label {display:grid;gap:3px;font-size:11px;font-weight:600;color:var(--muted);min-width:0}
+#addUsageForm input,#addUsageForm select {font-size:12px;padding:6px 8px;border-radius:8px;background:var(--bg)}
+.usage-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.usage-form-actions {display:flex;flex-wrap:wrap;gap:6px}
+#usageMgr .usage-primary {background:var(--rose);color:var(--bg)}
+#usageMgr .usage-primary:hover {color:var(--bg);opacity:.92;box-shadow:none}
+#usageMgrStatus {font-size:11px;color:var(--leaf)}
+#usageMgrStatus[data-error="true"] {color:var(--rose)}
+#usageMgrStatus:empty {display:none}
 @media (min-width:280px) and (max-width:449px), (max-width:229px) {
-  .usage-chip {display:grid;grid-template-columns:13px auto;gap:0 3px;justify-items:start;
-    font-size:10px;line-height:1.2;padding:4px 0;border-radius:14px}
-  .usage-chip svg {grid-row:span 2}
+  .usage-chip {
+    display:grid;grid-template-columns:13px minmax(0,max-content);justify-content:center;align-content:center;
+    align-items:center;justify-items:start;gap:0 4px;font-size:10px;line-height:1.15;padding:5px 5px;
+    min-height:32px;border-radius:14px;
+  }
+  .usage-chip svg {grid-row:span 2;align-self:center;justify-self:center;display:block}
+  .usage-chip span,.usage-chip b {display:block;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .usage-chip b {font-size:11px}
 }
-@media (max-width:279px) {#usageChips {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:279px) {
+  #usageChips {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #usageChips[data-single="true"] {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:399px) {
+  .usage-line {grid-template-columns:minmax(0,1fr) auto}
+  .usage-line b {grid-column:1;grid-row:1}
+  .usage-line span:last-child {grid-column:2;grid-row:1;justify-self:end;text-align:right;white-space:nowrap}
+  .usage-line b+span {grid-column:1 / -1;grid-row:2;justify-self:center;text-align:center}
+}
 @media (max-width:329px) {
-  .usage-line span:last-child {width:100%;text-align:right}
   .usage-chip {column-gap:2px}
   .usage-chip b {font-size:10px}
 }
@@ -340,7 +388,35 @@ textarea {display:block;resize:vertical;border:0;border-radius:10px;padding:10px
     <button id="usageRefresh" aria-label="AI 사용량 새로고침" title="AI 사용량 새로고침"><svg aria-hidden="true"><use href="#refresh"/></svg></button>
     <div id="usagePopover" role="tooltip" hidden></div>
   </div>
-  <div id="usageDrawer" role="region" aria-label="AI 사용량 상세" hidden></div>
+  <div id="usageDrawer" role="region" aria-label="AI 사용량 상세" hidden>
+    <div id="usageCards"></div>
+    <div class="usage-drawer-footer">
+      <button type="button" id="toggleUsageMgr" aria-expanded="false" aria-controls="usageMgr">사용량 관리</button>
+    </div>
+    <div id="usageMgr" hidden>
+      <h3>사용량 항목 관리</h3>
+      <div id="usageSourceList"></div>
+      <div id="usageQuickAdd" hidden></div>
+      <div id="addUsageForm">
+        <div class="usage-form-grid">
+          <label>종류<select id="usageKindInput">
+            <option value="agy">Antigravity</option>
+            <option value="codex" selected>Codex</option>
+            <option value="claude">Claude</option>
+            <option value="omp">OpenCode Go</option>
+          </select></label>
+          <label>짧은 라벨<input id="usageLabelInput" maxlength="12" placeholder="예: Biz" autocomplete="off"></label>
+        </div>
+        <label>표시 이름<input id="usageTitleInput" maxlength="32" placeholder="예: Codex Business" autocomplete="off"></label>
+        <label id="usageProfileRow">프로필 폴더<input id="usageProfileInput" maxlength="40" placeholder="예: .codex-business (선택)" autocomplete="off"></label>
+        <div class="usage-form-actions">
+          <button type="button" id="addUsageBtn" class="usage-primary">항목 추가</button>
+          <button type="button" id="resetUsageBtn">기본 4개 복원</button>
+        </div>
+        <p id="usageMgrStatus" role="status"></p>
+      </div>
+    </div>
+  </div>
   <section role="tabpanel" id="activity" aria-labelledby="tab-activity">
     <details open>
       <summary>오늘 <span id="todayCount"></span><svg aria-hidden="true"><use href="#chevron"/></svg></summary>

@@ -11,6 +11,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { z } from "zod";
 import { PLUGIN_ROOT, defaultDataDir, readState, updateState } from "../hooks/update-state.mjs";
 import { createUsageManager } from "./usage.mjs";
+import { usageSource } from "./usage-schema.js";
 
 const option = key => process.argv.slice(2).find(arg => arg.startsWith(key + "="))?.slice(key.length + 1);
 const dataDir = option("--data_dir") || defaultDataDir;
@@ -216,6 +217,15 @@ registerAppTool(server, "refresh_usage", {
 }, async ({ force }) => {
   const usage = await usageManager.refresh(Boolean(force));
   return result(readState(dataDir), "AI 사용량을 확인했습니다.", usage);
+});
+
+registerAppTool(server, "save_usage_sources", {
+  title: "사용량 항목 저장",
+  inputSchema: z.object({ sources: z.array(usageSource).max(12) }).strict(),
+  _meta: appOnly,
+}, async ({ sources }) => {
+  const usage = usageManager.setSources(sources);
+  return result(readState(dataDir), "사용량 항목을 저장했습니다.", usage);
 });
 
 registerAppTool(server, "set_mascot_name", {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createUsageManager, parseAgy, parseClaude, parseCodex, parseOmp } from "../usage.mjs";
-import { usageSnapshot } from "../usage-schema.js";
+import { createUsageManager, defaultUsageSources, detectProfiles, parseAgy, parseClaude, parseCodex, parseOmp } from "../usage.mjs";
+import { usageProfile, usageSnapshot } from "../usage-schema.js";
 import { agy, claude, codex, omp, fakeChild, mockSpawn } from "./fixtures.mjs";
 
 function temporaryDir(t) {
@@ -165,4 +165,123 @@ test("malformed cache, missing CLI, output cap, parallel deadline and temporary 
   assert.ok(providers.every(p => !p.stale && p.status === "error" && p.highestUsedPct === null));
   assert.ok(children.every(child => child.signal === "SIGKILL"));
   assert.deepEqual(fs.readdirSync(dir), ["usage-cache.json"]);
+});
+
+test("dynamic usage sources, codex-business isolated CODEX_HOME, disable/remove, legacy cache, profile guards and detectProfiles", async t => {
+  const dir = temporaryDir(t);
+  const homeDir = temporaryDir(t);
+  const bizDir = path.join(homeDir, ".codex-business");
+  const workDir = path.join(homeDir, ".codex-team_alpha");
+  fs.mkdirSync(bizDir);
+  fs.mkdirSync(workDir);
+  fs.mkdirSync(path.join(homeDir, ".claude-extra"));
+  fs.mkdirSync(path.join(homeDir, ".ssh"));
+  // Place sentinel files inside profile folders to prove detectProfiles never reads them.
+  fs.writeFileSync(path.join(bizDir, "auth.json"), "NEVER_READ_SECRET");
+  fs.writeFileSync(path.join(homeDir, ".codex-file"), "not a dir");
+
+  // detectProfiles returns directory-name suggestions only.
+  const detected = detectProfiles(homeDir);
+  assert.deepEqual(detected, [
+    { kind: "codex", profile: ".codex-business", title: "Codex Business", label: "Biz" },
+    { kind: "codex", profile: ".codex-team_alpha", title: "Codex Team Alpha", label: "Team Alpha" },
+  ]);
+
+  // Default 4 sources when usage-config.json does not exist.
+  assert.deepEqual(defaultUsageSources.map(s => s.id), ["agy", "codex", "claude", "omp"]);
+
+  // Legacy 4-provider cache upgrades seamlessly preserving readings.
+  const legacyCheckedAt = Date.now() - 1000;
+  const legacyCache = {
+    checkedAt: legacyCheckedAt,
+    refreshing: false,
+    providers: ["agy", "codex", "claude", "omp"].map((id, i) => ({
+      id,
+      status: "ok",
+      stale: false,
+      checkedAt: legacyCheckedAt,
+      highestUsedPct: [51, 70, 90, 89][i],
+      limits: [{ label: "5시간", usedPct: [51, 70, 90, 89][i], remainingPct: 100 - [51, 70, 90, 89][i], resetsAt: null }],
+    })),
+  };
+  fs.writeFileSync(path.join(dir, "usage-cache.json"), JSON.stringify(legacyCache));
+
+  const prevCodexHome = process.env.CODEX_HOME;
+  const calls = [];
+  const spawn = mockSpawn(call => calls.push(call));
+  const manager = createUsageManager(dir, spawn, { homeDir });
+  const upgraded = manager.getCachedSnapshot(false);
+  usageSnapshot.parse(upgraded);
+  assert.deepEqual(upgraded.providers.map(p => [p.id, p.kind, p.label, p.title, p.highestUsedPct]), [
+    ["agy", "agy", "AGY", "Antigravity", 51],
+    ["codex", "codex", "Codex", "Codex", 70],
+    ["claude", "claude", "Claude", "Claude", 90],
+    ["omp", "omp", "OC", "OpenCode Go", 89],
+  ]);
+  assert.deepEqual(upgraded.detectedProfiles, detected);
+
+  // Strict profile validation rejects traversal, absolute paths, and non-matching dotdirs.
+  for (const bad of ["../", "../.codex-evil", "/tmp/.codex-evil", "C:\\Temp\\.codex-evil", ".ssh", ".codex/sub", ".other-dir", ".codex-"]) {
+    assert.equal(usageProfile.safeParse(bad).success, false, bad);
+    assert.throws(() => manager.setSources([
+      { id: "bad", kind: "codex", label: "Bad", title: "Bad Codex", profile: bad, enabled: true },
+    ]));
+  }
+  // Reject case-insensitive duplicate IDs and >12 sources.
+  assert.throws(() => manager.setSources([
+    { id: "Codex", kind: "codex", label: "A", title: "Codex A", profile: "", enabled: true },
+    { id: "codex", kind: "codex", label: "B", title: "Codex B", profile: ".codex-business", enabled: true },
+  ]));
+  assert.throws(() => manager.setSources(Array.from({ length: 13 }, (_, i) => (
+    { id: "s" + i, kind: "codex", label: "S" + i, title: "Source " + i, profile: "", enabled: true }
+  ))));
+
+  // Add codex-business, disable claude, remove omp.
+  const nextSources = [
+    defaultUsageSources[0],
+    defaultUsageSources[1],
+    { id: "codex-business", kind: "codex", label: "Biz", title: "Codex Business", profile: ".codex-business", enabled: true },
+    { ...defaultUsageSources[2], enabled: false },
+  ];
+  const afterSave = manager.setSources(nextSources);
+  assert.ok(fs.existsSync(path.join(dir, "usage-config.json")));
+  assert.deepEqual(afterSave.providers.map(p => p.id), ["agy", "codex", "codex-business"]);
+  assert.equal(afterSave.providers[2].status, "pending");
+  assert.equal(afterSave.refreshing, true);
+
+  const refreshed = await manager.refresh(true);
+  assert.equal(process.env.CODEX_HOME, prevCodexHome);
+  assert.deepEqual(calls.map(c => c.id), ["agy", "codex", "codex"]);
+  assert.equal(calls[0].options.env, undefined);
+  assert.equal(calls[1].options.env, undefined);
+  assert.equal(calls[2].options.env?.CODEX_HOME, bizDir);
+  assert.deepEqual(refreshed.providers.map(p => [p.id, p.kind, p.label, p.title, p.profile, p.status]), [
+    ["agy", "agy", "AGY", "Antigravity", "", "ok"],
+    ["codex", "codex", "Codex", "Codex", "", "ok"],
+    ["codex-business", "codex", "Biz", "Codex Business", ".codex-business", "ok"],
+  ]);
+
+  // Missing profile folder reports clear error without crashing other providers.
+  manager.setSources([
+    { id: "codex-missing", kind: "codex", label: "Miss", title: "Codex Missing", profile: ".codex-missing", enabled: true },
+    { id: "codex-wrong-kind", kind: "codex", label: "Wrong", title: "Codex Wrong", profile: ".claude-extra", enabled: true },
+  ]);
+  const missingResult = await manager.refresh(true);
+  assert.equal(missingResult.providers[0].status, "error");
+  assert.equal(missingResult.providers[0].note, "프로필 폴더를 찾을 수 없습니다.");
+  assert.equal(missingResult.providers[1].status, "error");
+  assert.equal(missingResult.providers[1].note, "프로필 폴더를 찾을 수 없습니다.");
+
+  // Zero enabled sources persists cleanly and spawns nothing.
+  calls.length = 0;
+  const emptySave = manager.setSources([]);
+  assert.deepEqual(emptySave.providers, []);
+  const emptyRefresh = await manager.refresh(true);
+  assert.deepEqual(emptyRefresh.providers, []);
+  assert.equal(calls.length, 0);
+
+  // Corrupt config falls back to default 4 sources.
+  fs.writeFileSync(path.join(dir, "usage-config.json"), "{broken");
+  const fallbackManager = createUsageManager(dir, spawn, { homeDir });
+  assert.deepEqual(fallbackManager.getCachedSnapshot(false).sources.map(s => s.id), ["agy", "codex", "claude", "omp"]);
 });
